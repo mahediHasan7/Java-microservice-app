@@ -86,6 +86,20 @@
             <artifactId>feign-micrometer</artifactId>
         </dependency>
 
+        <!-- Spring Cloud Config Server -->
+        <!-- REQUIRED - to fetch config from Config Server -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-config</artifactId>
+        </dependency>
+
+        <!-- Spring Cloud Bus with RabbitMQ (AMQP) -->
+        <!-- REQUIRED - to receive refresh events via RabbitMQ -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-bus-amqp</artifactId>
+        </dependency>
+
     </dependencies>
     <dependencyManagement>
         <dependencies>
