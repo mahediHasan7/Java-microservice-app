@@ -1,0 +1,28 @@
+# Stage 1: Build
+FROM eclipse-temurin:21-jdk-alpine AS builder
+WORKDIR /app
+COPY pom.xml .
+COPY mvnw .
+COPY .mvn ./.mvn
+COPY src ./src
+RUN ./mvnw clean package -DskipTests
+
+# Stage 2: Run
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+VOLUME /tmp
+
+# Copy necessary files from builder stage
+COPY --from=builder /app/target/*.jar ConfigSever.jar
+COPY cloud-config-server-key.jks cloud-config-server-key.jks
+
+# Declare build-time args
+ARG GIT_USERNAME
+ARG GIT_TOKEN
+
+# Set env from args
+ENV git_username=${GIT_USERNAME}
+ENV git_token=${GIT_TOKEN}
+ENV SPRING_PROFILES_ACTIVE=git,docker
+
+ENTRYPOINT ["java", "-Djava.security.egd=file:/dev/./urandom", "-jar", "ConfigSever.jar"]

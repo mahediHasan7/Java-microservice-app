@@ -1,0 +1,30 @@
+# Stage 1: Build
+FROM eclipse-temurin:21-jdk-alpine AS builder
+WORKDIR /app
+COPY pom.xml .
+COPY mvnw .
+COPY .mvn ./.mvn
+COPY src ./src
+RUN ./mvnw clean package -DskipTests
+
+# Stage 2: Run
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+VOLUME /tmp
+
+# Copy necessary files from builder stage
+COPY --from=builder /app/target/*.jar users-ws.jar
+
+# Declare build-time args
+ARG CONFIG_USERNAME
+ARG CONFIG_PASSWORD
+
+# Set env from args
+ENV SERVER_PORT=8080
+ENV GATEWAY_IP=127.0.0.1
+ENV config_server_username=${CONFIG_USERNAME}
+ENV config_server_password=${CONFIG_PASSWORD}
+
+ENV SPRING_PROFILES_ACTIVE=git,docker
+
+ENTRYPOINT ["java", "-jar", "users-ws.jar"]

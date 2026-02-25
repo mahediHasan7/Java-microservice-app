@@ -1,14 +1,14 @@
 package org.mahedi.photoappapiuser.dto;
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.util.List;
 
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
+@Getter
+@Setter
 public class UserResponseDto {
     private Long id;
     private String firstName;
