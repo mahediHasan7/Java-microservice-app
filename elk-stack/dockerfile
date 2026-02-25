@@ -1,0 +1,5 @@
+FROM logstash:8.19.11
+# remove .conf from the container brefore copying
+RUN rm -f /usr/share/logstash/pipeline/logstash.conf
+COPY ./logstash/pipeline/logstash.conf /usr/share/logstash/pipeline/logstash.conf
+COPY ./logstash/config/logstash.yml config/logstash.yml
