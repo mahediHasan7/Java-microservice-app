@@ -8,6 +8,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -18,6 +19,7 @@ import org.springframework.security.web.access.expression.WebExpressionAuthoriza
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity(prePostEnabled = true, securedEnabled = true)
 @RequiredArgsConstructor
 public class WebSecurity {
     private final Environment environment;
@@ -71,6 +73,11 @@ public class WebSecurity {
 
         // adds custom AuthenticationFilter to the Spring Security filter chain. It enables custom authentication logic before other filters process the request. This will help to invoke attemptAuthentication() and successfulAuthentication() method that I override in AuthenticationFilter class
         http.addFilter(authenticationFilter);
+
+        // Registers AuthorizationFilter to intercept every incoming request,
+        // validate the JWT token, and set the authenticated user in SecurityContext
+        // so Spring Security knows who is making the request.
+        http.addFilter(new AuthorizationFilter(authenticationManager, environment));
 
         // adds custom AuthenticationManager to HttpSecurity as default AuthManager, which is configured with UserService and BCryptPasswordEncoder
         http.authenticationManager(authenticationManager);
