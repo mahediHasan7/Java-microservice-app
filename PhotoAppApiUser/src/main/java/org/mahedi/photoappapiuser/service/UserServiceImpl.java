@@ -6,6 +6,8 @@ import org.mahedi.photoappapiuser.client.AlbumServiceClient;
 import org.mahedi.photoappapiuser.dto.AlbumResponseDto;
 import org.mahedi.photoappapiuser.dto.UserCreateDto;
 import org.mahedi.photoappapiuser.dto.UserResponseDto;
+import org.mahedi.photoappapiuser.entity.Authority;
+import org.mahedi.photoappapiuser.entity.Role;
 import org.mahedi.photoappapiuser.entity.User;
 import org.mahedi.photoappapiuser.mapper.UserMapper;
 import org.mahedi.photoappapiuser.repository.UserRepository;
@@ -13,13 +15,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -86,10 +90,25 @@ public class UserServiceImpl implements UserService {
         if (user == null) {
             throw new UsernameNotFoundException("User with email: " + username + " not found");
         }
+
+        List<GrantedAuthority> authorities = new ArrayList<>();
+
+        List<Role> roles = user.getRoles();
+        roles.forEach(role -> {
+            // Adding each user role
+            authorities.add(new SimpleGrantedAuthority(role.getName()));
+
+            // Adding each authority for the role
+            List<Authority> authoritiesFromDb = role.getAuthorities();
+            authoritiesFromDb.forEach(authorityFromDb -> {
+                authorities.add(new SimpleGrantedAuthority(authorityFromDb.getName()));
+            });
+        });
+
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getEmail())
                 .password(user.getPassword())
-                .authorities(Collections.emptyList())
+                .authorities(authorities)
                 .build();
     }
 }
