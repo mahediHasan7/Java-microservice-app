@@ -21,10 +21,12 @@ spring:
   cloud:
     config:
       name: PhotoAppConfigServer
-      username: ${config_server_username}
-      password: ${config_server_password}
+      username: client
+      password: 12345
     #      uri: http://localhost:8099
 
+# Enabling discovery locator allows the gateway to automatically create routes for all services registered in the eureka discovery service, using their service IDs as route URIs (e.g., lb://users-ws).
+#  Currently, its false as we used custom routes for users-ws and albums-ws microservices, and we have created a custom gateway filter to validate jwt access token.
     gateway:
       server:
         webflux:
