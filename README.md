@@ -2,45 +2,76 @@
 
 
 ```text
-                 +-------------+
-                 |   Client    |
-                 +------+------+
-                        |
-                        v
-       +----------------------------------------------+
-       |   API GATEWAY and Load Balancer              |
-       |      (Custom gateway filter to validate JWT) |
-       +---------+------------------------------------+                        
-                        |
-                        v
-              +-------------------+
-              |   Eureka Server   |
-              +---------+---------+
-                        |
-                        v
-      +----------------+----------------+
-      |                |                |
-      v                v                v
+                                         +------------------+
+                                         |     Git Repo     |
+                                         +--------+---------+
+                                                  |
+                                                  | Configuration
+                                                  v
+                                         +------------------+
+                                         |  Config Server   |
+                                         +--------+---------+
+                                                  |
+           ------------------------------------------------------------------
+           |                                |                               |
+           |                                |                               |
+           v                                v                               v
 
-+-------------+  +-------------+  +-------------+
-|  Products   |  |   Orders    |  |    Users    |
-| Microservice|  | Microservice|  | Microservice|
-+------+------+  +------+------+  +------+------+
-       |                |                |
-       |                |                |
- +-----+-----+    +-----+-----+    +-----+-----+
- | Instance1 |    | Instance1 |    | Instance1 |
- | :8081     |    | :8083     |    | :8085     |
- +-----------+    +-----------+    +-----------+
+  +------------------+          +------------------+          +------------------+
+  |  Eureka Server   |          |   API Gateway    |          |  Microservices   |
+  | (loads config)   |          | (loads config)   |          | (load config)    |
+  +--------+---------+          +--------+---------+          +--------+---------+
+           ^                               |                             |
+           |                               |                             |
+           +-------------------------------+-----------------------------+
+                 
+                 
+                  ----------------------+-----------------------------+
 
- +-----------+    +-----------+    +-----------+
- | Instance2 |    | Instance2 |    | Instance2 |
- | :8082     |    | :8084     |    | :8086     |
- +-----------+    +-----------+    +-----------+
+                                    +-------------+
+                                    |   Client    |
+                                    +------+------+ 
+                                           |
+                                           | HTTP Request
+                                           v
+                     +--------------------------------------------------+
+                     |                 API Gateway                      |
+                     |--------------------------------------------------|
+                     | • Route Matching                                 |
+                     | • JWT Validation (Custom Filter)                 |
+                     | • Logging                                        |
+                     | • Path Rewriting                                 |
+                     | • Load Balancing                                 |
+                     +----------------------+---------------------------+
+                                            |
+                                            |
+                                            | Discover microservice instances via Eureka
+                                            v
+             --------------------------------------------------------------
+             |                                                            |
+             v                                                            v
+    +--------------------+                                     +--------------------+
+    |    users-ws #1     |                                     |     albums-ws      |
+    |     port 8081      |                                     |     port 8083      |
+    +---------+----------+                                     +----------+---------+
+              |                                                            ^
+              |                                                            |
+              |           Feign Client + Resilience4j
+                If albums-ws is unavailable --> Resilience4j Circuit Breaker opens
+                        Fallback response returned by users-ws
+              +------------------------------------------------------------+
+              |
+              |
+    +---------+----------+
+    |    users-ws #2     |
+    |     port 8082      |
+    +--------------------+
+        
+        
+
 ```
 
 
-Startup Flow (happens first)
 
 Flow:
 1. First config-server starts and reads the configuration from git repository.
@@ -53,6 +84,7 @@ Flow:
 7. API Gateway will use load-balancing to route the request to one of the available instances.
 8. Before sending the request to the microservice, API gateway can do additional processing like validation, logging, routing by path rewriting etc. 
 9. Api gateway will create a custom gateway filter and validate jwt access token and then forward the request to the requested microservice.
+10. when from users-ws microservice we call albums-ws microservice, resilience4j library is used to implement circuit breaker pattern to handle failures gracefully. If albums-ws microservice is down, users-ws microservice will return a fallback response instead of throwing an error.
 
 
 
