@@ -25,11 +25,10 @@ services:
     image: docker.elastic.co/logstash/logstash:8.12.0
     container_name: logstash
     volumes:
-      - ./logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
-      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./logstash/config/logstash-for-localhost.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./logstash/pipeline/logstash-for-localhost.conf:/usr/share/logstash/pipeline/logstash.conf:ro
       # Mount my Microservice application's log directories
-      - D:\WebDev\Java\Microservice\PhotoAppApiUser:/logs/users-ws:ro
-      - D:\WebDev\Java\Microservice\PhotoAppAlbums:/logs/albums-ws:ro
+      - D:\WebDev\Java\Microservice\logs:/logs:ro
     ports:
       - "5044:5044"  # Beats input
       - "5000:5000"  # TCP input
