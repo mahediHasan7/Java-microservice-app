@@ -1,10 +1,10 @@
 # Java-microservice
 
 ```
-    ┌──────────────┐          ┌──────────────────┐      ┌──────────────────┐
-    │   Git Repo   │┄┄┄┄┄┄┄┄┄►│  Config Server   │┄┄┄┄┄►│  Eureka Server   │
-    │ config files │          │  central config  │      │ service registry │
-    └──────────────┘          └────────┬─────────┘      └────────┬─────────┘
+    ┌──────────────┐          ┌──────────────────┐         ┌──────────────────┐
+    │   Git Repo   │┄┄┄┄┄┄┄┄┄►│  Config Server   │┄config┄►│  Eureka Server   │
+    │ config files │          │  central config  │         │ service registry │
+    └──────────────┘          └────────┬─────────┘         └─────┬────────────┘
  ┌┄ config ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘                         └┈ registry ┈┐
  ┆                                                                            ┊
  ┆                              ┌──────────────┐                              ┊
@@ -31,19 +31,27 @@
     │   │  [Micrometer]  │     │  [Micrometer]  │     │  [Micrometer]  │   │
     │   └───────┬────────┘     └───────┬────────┘     └───────┬────────┘   │
     │           │                      │                      │            │
-    └───────────┼──────────────────────┼──────────────────────┼────────────┘
-                │                      │                      │
-                └─────────────┐        │        ┌─────────────┘
-                              │        │ traces │
-                              ▼        ▼        ▼
-                         ┌────────────────────────────┐
-                         │           Zipkin           │
-                         │ distributed tracing server │
-                         └────────────────────────────┘
+    └─┰─────────┼──────────────────────┼──────────────────────┼────────────┘
+      ┃         │                      │                      │
+      ┃         └─────────────┐        │        ┌─────────────┘
+      ┃                       │        │ traces │
+      ┃                       ▼        ▼        ▼
+      ┃                  ┌────────────────────────────┐
+      ┃ logs             │           Zipkin           │
+      ┃                  │ distributed tracing server │
+      ┃                  └────────────────────────────┘
+      ┃
+      ┃
+      ▼             ┌─ ELK stack 8.12.0 ───────────────────────────────────┐
+    ┌──────────┐    │  ┌────────────┐    ┌───────────────┐    ┌──────────┐ │
+    │Log files │━━━━┿━►│  Logstash  │━━━►│ Elasticsearch │◄━━━│  Kibana  │ │
+    │  /logs   │    │  │5044 · 5000 │    │   port 9200   │    │port 5601 │ │
+    └──────────┘    │  └────────────┘    └───────────────┘    └──────────┘ │
+                    └──────────────────────────────────────────────────────┘
 
   ───►  request / call               ════►  Feign call + circuit breaker
   ┄┄┄►  config load                  ◄┄┤    Eureka register / discover
-  ───▼  traces (Micrometer → Zipkin)
+  ───▼  traces (Micrometer → Zipkin)  ━━━►  log shipping (files → ELK)
 ```
 
 
@@ -51,18 +59,19 @@
 Flow:
 1. First config-server starts and reads the configuration from git repository.
 2. Eureka Server starts and sets login user and password from config-server.
-3. Api-Gateway starts and reads the configuration from config-server.
-3. All the microservices are registered with Eureka Server, and they don't directly connect with api gateway.
-4. Client send request to API Gateway.
-5. API Gateway will check the Eureka Server for the available instances of the requested microservice. 
-6. In API Gateway yml file, we have used gateway routes to route the request to the requested microservice.
-7. API Gateway will use load-balancing to route the request to one of the available instances.
-8. Before sending the request to the microservice, API gateway can do additional processing like validation, logging, routing by path rewriting etc. 
-9. Api gateway will create a custom gateway filter and validate jwt access token and then forward the request to the requested microservice.
-10. when from users-ws microservice we call albums-ws microservice, resilience4j library is used to implement circuit breaker pattern to handle failures gracefully. If albums-ws microservice is down, users-ws microservice will return a fallback response instead of throwing an error.
-11. For distributed tracing and observability, Micrometer and Zipkin are used.
+3. API Gateway starts, reads its configuration from Config Server and connects to Eureka Server as a client, so it can look up the running instances of each microservice by name and load-balance requests across them.
+4. All the microservices are registered as clients with Eureka Server, and they don't directly connect with api gateway.
+5. Client send request to API Gateway.
+6. API Gateway will check the Eureka Server for the available instances of the requested microservice. 
+7. In API Gateway yml file, we have used gateway routes to route the request to the requested microservice.
+8. API Gateway will use load-balancing to route the request to one of the available instances.
+9. Before sending the request to the microservice, API gateway can do additional processing like validation, logging, routing by path rewriting etc. 
+10. Api gateway will create a custom gateway filter and validate jwt access token and then forward the request to the requested microservice.
+11. when from users-ws microservice we call albums-ws microservice, resilience4j library is used to implement circuit breaker pattern to handle failures gracefully. If albums-ws microservice is down, users-ws microservice will return a fallback response instead of throwing an error.
+12. For distributed tracing and observability, Micrometer and Zipkin are used.
     * Micrometer creates and propagates Trace IDs between services and collects metrics like request duration, error rates, and throughput. It also integrates with Spring Boot Actuator to expose these metrics via HTTP endpoints.
     * Zipkin shows the entire request path and timing of each microservice involved in processing the request.
+13. For centralized logging, Logstash is used to collect logs from all microservices and ship them to Elasticsearch. Kibana is used to visualize and analyze the logs stored in Elasticsearch.
 
 
 
