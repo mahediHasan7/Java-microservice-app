@@ -24,9 +24,10 @@ services:
       - '9411:9411'
 
 
+# User db
   postgres:
     image: postgres:16
-    container_name: postgres-db
+    container_name: postgres-user-db
     restart: unless-stopped
     environment:
       POSTGRES_DB: users-db
@@ -35,11 +36,26 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_user_data:/var/lib/postgresql/data
+
+# Product db
+  postgres-product:
+    image: postgres:16
+    container_name: postgres-product-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: products-db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_product_data:/var/lib/postgresql/data
 
 
 volumes:
-  postgres_data:
+  postgres_user_data:
+  postgres_product_data:
 
 networks:
   rabbitmq_network:
