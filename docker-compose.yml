@@ -52,10 +52,25 @@ services:
     volumes:
       - postgres_product_data:/var/lib/postgresql/data
 
+# Order db
+  postgres-order:
+    image: postgres:16
+    container_name: postgres-order-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: orders-db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_order_data:/var/lib/postgresql/data
+
 
 volumes:
   postgres_user_data:
   postgres_product_data:
+  postgres_order_data:
 
 networks:
   rabbitmq_network:
