@@ -67,10 +67,25 @@ services:
       - postgres_order_data:/var/lib/postgresql/data
 
 
+# Payment db
+  postgres-payment:
+    image: postgres:16
+    container_name: postgres-payment-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: payments-db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres_payment_data:/var/lib/postgresql/data
+
 volumes:
   postgres_user_data:
   postgres_product_data:
   postgres_order_data:
+  postgres_payment_data:
 
 networks:
   rabbitmq_network:
