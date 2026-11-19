@@ -1,14 +1,25 @@
 package org.mahedi.payment.service;
 
 import com.stripe.exception.StripeException;
-import org.mahedi.payment.dto.CreatePaymentRequest;
 import org.mahedi.payment.dto.PaymentResponse;
+import org.mahedi.payment.event.PaymentEvents.OrderCreatedEvent;
+
 import java.util.UUID;
 
 public interface PaymentService {
-    PaymentResponse createPayment(CreatePaymentRequest request);
-    void handleSucceeded(String paymentIntentId, String eventId);
-    void handleFailed(String paymentIntentId, String eventId);
+
+    /** Called by the RabbitMQ listener when an order is created and stock is reserved. */
+    String initiatePayment(OrderCreatedEvent event);
+
+    /** Called by the Stripe webhook when a checkout session was paid. */
+    void handlePaid(String sessionId, String paymentIntentId);
+
+    /** Called by the Stripe webhook when a session expired or an async payment failed. */
+    void handleUnpaid(String sessionId, String reason);
+
     PaymentResponse refund(UUID orderId) throws StripeException;
+
     PaymentResponse getPaymentByOrderId(UUID orderId);
+
+    String getCheckoutUrl(UUID orderId);
 }

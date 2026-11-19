@@ -2,99 +2,219 @@ package org.mahedi.payment.service;
 
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
-import com.stripe.model.PaymentIntent;
+import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
-import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.RefundCreateParams;
+import com.stripe.param.checkout.SessionCreateParams;
 import lombok.RequiredArgsConstructor;
-import org.mahedi.payment.dto.CreatePaymentRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.mahedi.payment.dto.PaymentResponse;
 import org.mahedi.payment.entity.Payment;
 import org.mahedi.payment.enums.PaymentStatus;
+import org.mahedi.payment.event.PaymentEvents.OrderCreatedEvent;
+import org.mahedi.payment.event.PaymentEvents.PaymentFailedEvent;
+import org.mahedi.payment.event.PaymentEvents.PaymentRefundedEvent;
+import org.mahedi.payment.event.PaymentEvents.PaymentSessionCreatedEvent;
+import org.mahedi.payment.event.PaymentEvents.PaymentSucceededEvent;
 import org.mahedi.payment.exception.PaymentFailedException;
+import org.mahedi.payment.messaging.publisher.PaymentEventPublisher;
+import org.mahedi.payment.config.RabbitMQConfig;
 import org.mahedi.payment.repository.PaymentRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Objects;
+import java.time.Instant;
 import java.util.UUID;
 
+/*
+    High-level flow of payment service:
+
+    1. Receive order created event from RabbitMQ.
+    2. Create a Stripe Checkout Session and save the session ID and checkout URL in the database.
+    3. Publish a payment session created event to RabbitMQ with the checkout URL.
+    4. User completes payment on Stripe-hosted checkout page.
+    5. Stripe sends a webhook to the payment service indicating payment success or failure.
+    6. Update payment status in the database and publish payment succeeded or failed event to RabbitMQ.
+    7. Order service listens for payment succeeded or failed events and updates order status accordingly
+ */
+
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PaymentServiceImpl implements PaymentService {
 
     private final StripeClient stripeClient;
     private final PaymentRepository repository;
+    private final PaymentEventPublisher events;
 
+    @Value("${payment.success-url:http://localhost:8082/payments/success}")
+    private String successUrl;
+
+    @Value("${payment.cancel-url:http://localhost:8082/payments/cancel}")
+    private String cancelUrl;
+
+    // Stripe requires a Checkout Session to live for at least 30 minutes.
+    @Value("${payment.checkout-expiry-minutes:31}")
+    private long checkoutExpiryMinutes;
+
+
+    /**
+        The initiatePayment is called when an order.created event is received.
+        The method first checks whether a payment already exists for the order (idempotency).
+        If the order data is invalid, a PaymentFailedEvent may be published to RabbitMQ.
+        Otherwise, it creates a Stripe Checkout Session, saves the Stripe session ID,
+        checkout URL, and CREATED status in the database, and may publish a
+        PaymentSessionCreatedEvent so the order service can access the checkout URL.
+
+        Transactional ensures that the database operations are atomic, meaning that either all operations succeed or none do.
+     */
     @Override
     @Transactional
-    public PaymentResponse createPayment(CreatePaymentRequest req) {
-        UUID orderId = req.getOrderId();
-        return repository.findByOrderId(orderId)
-                .map(payment -> toResponse(payment, null))
-                .orElseGet(() -> createNewIntent(req));
-    }
+    public String initiatePayment(OrderCreatedEvent evt) {
+        UUID orderId = evt.orderId();
 
-    private PaymentResponse createNewIntent(CreatePaymentRequest req) {
+        // RabbitMQ delivers at-least-once, so the consumer must be idempotent.
+        if (repository.existsByOrderId(orderId)) {
+            log.info("Payment already exists for order {}, ignoring duplicate event", orderId);
+            return "";
+        }
+
+        if (evt.totalAmount() == null || evt.totalAmount() <= 0 || evt.currency() == null) {
+            log.error("Invalid order.created event for order {}: {}", orderId, evt);
+            events.publish(RabbitMQConfig.RK_PAYMENT_FAILED,
+                    new PaymentFailedEvent(orderId, "Invalid amount or currency"));
+            return "";
+        }
+
+        Payment payment = new Payment();
+        payment.setOrderId(orderId);
+        payment.setAmount(evt.totalAmount());
+        payment.setCurrency(evt.currency());
+        payment.setCustomerEmail(evt.customerEmail());
+
         try {
-            UUID orderId = req.getOrderId();
-            PaymentIntentCreateParams params = PaymentIntentCreateParams.builder()
-                    .setAmount(req.getTotalAmount())
-                    .setCurrency(req.getCurrency().toLowerCase())
-                    .setDescription("Order " + orderId)
+            // Constructs a SessionCreateParams object with the necessary parameters for creating a Stripe Checkout Session.
+            SessionCreateParams.Builder builder = SessionCreateParams.builder()
+                    .setMode(SessionCreateParams.Mode.PAYMENT)
+                    .setClientReferenceId(orderId.toString())
+                    .setExpiresAt(Instant.now().plusSeconds(checkoutExpiryMinutes * 60).getEpochSecond())
+                    .setSuccessUrl(successUrl + "?session_id={CHECKOUT_SESSION_ID}")
+                    .setCancelUrl(cancelUrl)
                     .putMetadata("orderId", orderId.toString())
-                    .setAutomaticPaymentMethods(
-                            PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
-                                    .setEnabled(true)
+                    .addLineItem(
+                            SessionCreateParams.LineItem.builder()
+                                    .setQuantity(1L)
+                                    .setPriceData(
+                                            SessionCreateParams.LineItem.PriceData.builder()
+                                                    .setCurrency(evt.currency().toLowerCase())
+                                                    .setUnitAmount(evt.totalAmount()) // minor units (cents)
+                                                    .setProductData(
+                                                            SessionCreateParams.LineItem.PriceData.ProductData.builder()
+                                                                    .setName("Order " + orderId)
+                                                                    .build()
+                                                    )
+                                                    .build()
+                                    )
                                     .build()
-                    )
-                    .build();
+                    );
 
+            if (evt.customerEmail() != null && !evt.customerEmail().isBlank()) {
+                builder.setCustomerEmail(evt.customerEmail());
+            }
+
+            // It creates a RequestOptions object with an idempotency key to prevent duplicate Checkout Sessions if Stripe receives the same request twice.
             RequestOptions options = RequestOptions.builder()
-                    .setIdempotencyKey("order-" + orderId)
+                    .setIdempotencyKey("checkout-" + orderId)
                     .build();
 
-            PaymentIntent intent = stripeClient.paymentIntents().create(params, options);
+            // Call Stripe and create the actual Checkout Session. The session contains the URL that the user will be redirected to for payment.
+            // If duplicate requests with same orderId are sent, Stripe will return the same session due to the idempotency key.
+            Session session = stripeClient.checkout()
+                    .sessions()
+                    .create(builder.build(), options);
 
-            Payment payment = new Payment();
-            payment.setOrderId(orderId);
-            payment.setStripePaymentIntentId(intent.getId());
-            payment.setAmount(req.getTotalAmount());
-            payment.setCurrency(req.getCurrency());
-            payment.setCustomerEmail(req.getCustomerEmail());
+            payment.setStripeSessionId(session.getId());
+            payment.setCheckoutUrl(session.getUrl());
             payment.setStatus(PaymentStatus.CREATED);
             repository.save(payment);
 
-            return toResponse(payment, intent.getClientSecret());
+            events.publish(RabbitMQConfig.RK_SESSION_CREATED,
+                    new PaymentSessionCreatedEvent(orderId, session.getUrl()));
+
+            return session.getUrl();
 
         } catch (StripeException e) {
-            throw new PaymentFailedException(e.getMessage(), e);
+            log.error("Stripe checkout session creation failed for order {}", orderId, e);
+            payment.setStatus(PaymentStatus.FAILED);
+            repository.save(payment);
+            events.publish(RabbitMQConfig.RK_PAYMENT_FAILED,
+                    new PaymentFailedEvent(orderId, e.getMessage()));
         }
+
+        return "";
     }
 
+
+    /**
+        The handlePaid method is called when Stripe sends a webhook indicating that a payment has been successfully completed.
+        It retrieves the corresponding Payment entity from the database using the Stripe session ID.
+        If the payment is found and its status is not already SUCCEEDED or REFUNDED, it updates the status to SUCCEEDED,
+        saves the payment, and publishes a PaymentSucceededEvent to RabbitMQ.
+     */
     @Override
     @Transactional
-    public void handleSucceeded(String paymentIntentId, String eventId) {
-        Payment payment = repository.findByStripePaymentIntentId(paymentIntentId)
-                .orElseThrow(() -> new PaymentFailedException("Payment not found: " + paymentIntentId));
-        // Skip processing if this event ID was already handled, as Stripe may resend webhook events during retries.
-        if (Objects.equals(eventId, payment.getStripeEventId())) return;
+    public void handlePaid(String sessionId, String paymentIntentId) {
+        Payment payment = repository.findByStripeSessionId(sessionId).orElse(null);
+        if (payment == null) {
+            log.warn("Received paid webhook for unknown checkout session {}", sessionId);
+            return;
+        }
+
+        // State-based idempotency: Stripe may deliver the same event several times.
+        if (payment.getStatus() == PaymentStatus.SUCCEEDED || payment.getStatus() == PaymentStatus.REFUNDED) {
+            return;
+        }
+
         payment.setStatus(PaymentStatus.SUCCEEDED);
-        payment.setStripeEventId(eventId);
+        payment.setStripePaymentIntentId(paymentIntentId); // needed later for refunds
         repository.save(payment);
+
+        events.publish(RabbitMQConfig.RK_PAYMENT_SUCCEEDED, new PaymentSucceededEvent(payment.getOrderId()));
     }
 
+    /**
+        The handleUnpaid method is called when Stripe sends a webhook indicating that a payment has failed or expired.
+        It retrieves the corresponding Payment entity from the database using the Stripe session ID.
+        If the payment is found and its status is still CREATED, it updates the status to EXPIRED,
+        saves the payment, and publishes a PaymentFailedEvent to RabbitMQ with the provided reason.
+     */
     @Override
     @Transactional
-    public void handleFailed(String paymentIntentId, String eventId) {
-        Payment payment = repository.findByStripePaymentIntentId(paymentIntentId)
-                .orElseThrow(() -> new PaymentFailedException("Payment not found: " + paymentIntentId));
-        if (Objects.equals(eventId, payment.getStripeEventId())) return;
-        payment.setStatus(PaymentStatus.FAILED);
-        payment.setStripeEventId(eventId);
+    public void handleUnpaid(String sessionId, String reason) {
+        Payment payment = repository.findByStripeSessionId(sessionId).orElse(null);
+        if (payment == null) {
+            log.warn("Received unpaid webhook for unknown checkout session {}", sessionId);
+            return;
+        }
+
+        // Never overwrite a payment that already succeeded.
+        if (payment.getStatus() != PaymentStatus.CREATED) {
+            return;
+        }
+
+        payment.setStatus(PaymentStatus.EXPIRED);
         repository.save(payment);
+
+        events.publish(RabbitMQConfig.RK_PAYMENT_FAILED, new PaymentFailedEvent(payment.getOrderId(), reason));
     }
 
+    /**
+        The refund method is called to initiate a refund for a payment associated with a specific order ID.
+        It retrieves the corresponding Payment entity from the database. If the payment is not found or is not in a state that allows refunds,
+        it throws a PaymentFailedException. If the payment is eligible for a refund, it calls the Stripe API to create a refund,
+        updates the payment status to REFUNDED, saves the payment, and publishes a PaymentRefundedEvent to RabbitMQ.
+     */
     @Override
     @Transactional
     public PaymentResponse refund(UUID orderId) throws StripeException {
@@ -102,32 +222,55 @@ public class PaymentServiceImpl implements PaymentService {
                 .orElseThrow(() -> new PaymentFailedException("Payment not found for order: " + orderId));
 
         if (payment.getStatus() == PaymentStatus.REFUNDED) {
-            return toResponse(payment, null);
+            return toResponse(payment);
+        }
+        if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
+            throw new PaymentFailedException(
+                    "Only succeeded payments can be refunded. Current status: " + payment.getStatus());
         }
 
         stripeClient.refunds().create(
                 RefundCreateParams.builder()
                         .setPaymentIntent(payment.getStripePaymentIntentId())
+                        .build(),
+                RequestOptions.builder()
+                        .setIdempotencyKey("refund-" + orderId)
                         .build()
         );
 
         payment.setStatus(PaymentStatus.REFUNDED);
         repository.save(payment);
-        return toResponse(payment, null);
+
+        events.publish(RabbitMQConfig.RK_PAYMENT_REFUNDED, new PaymentRefundedEvent(orderId));
+
+        return toResponse(payment);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PaymentResponse getPaymentByOrderId(UUID orderId) {
         Payment payment = repository.findByOrderId(orderId)
                 .orElseThrow(() -> new PaymentFailedException("Payment not found for order: " + orderId));
-        return toResponse(payment, null);
+        return toResponse(payment);
     }
 
-    private PaymentResponse toResponse(Payment payment, String clientSecret) {
+    @Override
+    @Transactional(readOnly = true)
+    public String getCheckoutUrl(UUID orderId) {
+        Payment payment = repository.findByOrderId(orderId)
+                .orElseThrow(() -> new PaymentFailedException("Payment not found for order: " + orderId));
+
+        if (payment.getStatus() != PaymentStatus.CREATED || payment.getCheckoutUrl() == null) {
+            throw new PaymentFailedException(
+                    "Order " + orderId + " is not awaiting payment. Current status: " + payment.getStatus());
+        }
+        return payment.getCheckoutUrl();
+    }
+
+    private PaymentResponse toResponse(Payment payment) {
         return new PaymentResponse(
                 payment.getOrderId(),
                 payment.getStripePaymentIntentId(),
-                clientSecret,
                 payment.getStatus().name(),
                 payment.getAmount(),
                 payment.getCurrency(),

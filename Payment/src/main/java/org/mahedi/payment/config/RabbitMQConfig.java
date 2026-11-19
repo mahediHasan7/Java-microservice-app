@@ -12,32 +12,51 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
-    public static final String ORDER_EXCHANGE = "order.exchange";
-    public static final String ORDER_CREATED_QUEUE = "order.created.queue";
-    public static final String STOCK_RESULT_QUEUE = "stock.result.queue";
-    public static final String ORDER_CREATED_ROUTING_KEY = "order.created";
-    public static final String STOCK_RESULT_ROUTING_KEY = "stock.result";
+    // Exchanges
+    public static final String ORDER_EXCHANGE = "order.events";
+    public static final String PAYMENT_EXCHANGE = "payment.events";
+
+    // Consumed
+    public static final String ORDER_CREATED_QUEUE = "payment.order-created";
+    public static final String ORDER_CREATED_DLQ = "payment.order-created.dlq";
+    public static final String RK_ORDER_CREATED = "order.created";
+
+    // Published
+    public static final String RK_SESSION_CREATED = "payment.session.created";
+    public static final String RK_PAYMENT_SUCCEEDED = "payment.succeeded";
+    public static final String RK_PAYMENT_FAILED = "payment.failed";
+    public static final String RK_PAYMENT_REFUNDED = "payment.refunded";
 
     @Bean
     public TopicExchange orderExchange() {
-        return new TopicExchange(ORDER_EXCHANGE);
+        return new TopicExchange(ORDER_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public TopicExchange paymentExchange() {
+        return new TopicExchange(PAYMENT_EXCHANGE, true, false);
     }
 
     @Bean
     public Queue orderCreatedQueue() {
-        return new Queue(ORDER_CREATED_QUEUE, true);
+        // Messages rejected after retries go to the DLQ via the default exchange.
+        return QueueBuilder.durable(ORDER_CREATED_QUEUE)
+                .deadLetterExchange("")
+                .deadLetterRoutingKey(ORDER_CREATED_DLQ)
+                .build();
     }
 
     @Bean
-    public Queue stockResultQueue() {
-        return new Queue(STOCK_RESULT_QUEUE, true);
+    public Queue orderCreatedDlq() {
+        return QueueBuilder.durable(ORDER_CREATED_DLQ).build();
     }
 
     @Bean
-    public Binding orderCreatedBinding() { return BindingBuilder.bind(orderCreatedQueue()).to(orderExchange()).with(ORDER_CREATED_ROUTING_KEY);}
-
-    @Bean
-    public Binding stockResultBinding() {return BindingBuilder.bind(stockResultQueue()).to(orderExchange()).with(STOCK_RESULT_ROUTING_KEY);}
+    public Binding orderCreatedBinding() {
+        return BindingBuilder.bind(orderCreatedQueue())
+                .to(orderExchange())
+                .with(RK_ORDER_CREATED);
+    }
 
     @Bean
     public MessageConverter messageConverter() {
@@ -45,16 +64,21 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    public RabbitTemplate rabbitTemplate( ConnectionFactory connectionFactory, MessageConverter messageConverter) {
+    public RabbitTemplate rabbitTemplate(
+            ConnectionFactory connectionFactory,
+            MessageConverter messageConverter) {
 
-        RabbitTemplate rabbitTemplate = new RabbitTemplate(connectionFactory);
+        RabbitTemplate rabbitTemplate =
+                new RabbitTemplate(connectionFactory);
 
-        rabbitTemplate.setMessageConverter(messageConverter);
+        rabbitTemplate.setMessageConverter(
+                messageConverter);
 
         rabbitTemplate.setBeforePublishPostProcessors(
                 (MessagePostProcessor) message -> {
                     message.getMessageProperties()
-                            .setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+                            .setDeliveryMode(
+                                    MessageDeliveryMode.PERSISTENT);
                     return message;
                 });
 
@@ -62,9 +86,12 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory( ConnectionFactory connectionFactory, MessageConverter messageConverter) {
+    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
+            ConnectionFactory connectionFactory,
+            MessageConverter messageConverter) {
 
-        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        SimpleRabbitListenerContainerFactory factory =
+                new SimpleRabbitListenerContainerFactory();
 
         factory.setConnectionFactory(connectionFactory);
         factory.setMessageConverter(messageConverter);

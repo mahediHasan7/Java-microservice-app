@@ -12,7 +12,6 @@ import java.util.UUID;
 public class PaymentResponse {
     private UUID orderId;
     private String paymentIntentId;
-    private String clientSecret;
     private String status;
     private Long amount;
     private String currency;
