@@ -36,13 +36,12 @@ spring:
               lower-case-service-id: true
           routes:
 
-            # users-ws User status
+            # users-ws users/id/status/check
             - id: users-ws
               uri: lb://users-ws
               predicates:
                 - Path=/users-ws/users/**
                 - Method=GET
-              #                - Header=Authorization,Bearer (.*) # implemented inside AuthorizationHeaderFilter class
               filters:
                 - RewritePath=/users-ws/(?<segment>.*),/$\{segment}
                 - AuthorizationHeaderFilter
@@ -56,6 +55,16 @@ spring:
               filters:
                 - RewritePath=/users-ws/(?<segment>.*),/$\{segment}
 
+            # users-ws User update
+            - id: users-ws
+              uri: lb://users-ws
+              predicates:
+                - Path=/users/{userId}
+                - Method=PUT
+              filters:
+                - RewritePath=/users-ws/(?<segment>.*),/$\{segment}
+                - AuthorizationHeaderFilter
+
             # users-ws Login
             - id: users-ws
               uri: lb://users-ws
@@ -65,11 +74,11 @@ spring:
               filters:
                 - RewritePath=/users-ws/(?<segment>.*),/$\{segment}
 
-            # users-ws H2-console
+            # users-ws User order
             - id: users-ws
               uri: lb://users-ws
               predicates:
-                - Path=/users-ws/h2-console/**
+                - Path=/users/{userId}/orders
                 - Method=GET
               filters:
                 - RewritePath=/users-ws/(?<segment>.*),/$\{segment}
@@ -92,6 +101,62 @@ spring:
               filters:
                 - RewritePath=/albums-ws/albums/users/(?<userId>[^/]+),/albums/users/$\{userId}
 
+# Products-ws routes
+
+            # Products-ws actuator
+            - id: products-ws
+              uri: lb://products-ws
+              predicates:
+                    - Path=/products-ws/actuator/**
+                    - Method=GET
+
+            # Products-ws get products
+            - id: products-ws
+              uri: lb://products-ws
+              predicates:
+                - Path=/products/**
+                - Method=GET
+
+            # Products-ws post products
+            - id: products-ws
+              uri: lb://products-ws
+              predicates:
+                - Path=/products/**
+                - Method=POST
+
+            # Products-ws put products
+            - id: products-ws
+              uri: lb://products-ws
+              predicates:
+                  - Path=/products/**
+                  - Method=PUT
+
+            # Products-ws delete products
+            - id: products-ws
+              uri: lb://products-ws
+              predicates:
+                  - Path=/products/**
+                  - Method=DELETE
+
+
+# Order-ws routes
+
+            # Order-ws endpoints
+            - id: orders-ws
+              uri: lb://orders-ws
+              predicates:
+                - Path=/orders/**
+                - Method=POST,GET,PUT,DELETE
+
+
+# Payment-ws routes
+
+            # Payment-ws endpoints
+            - id: payments-ws
+              uri: lb://payments-ws
+              predicates:
+                - Path=/payments/**
+                - Method=POST,GET,PUT,DELETE
 
 eureka:
   instance:
