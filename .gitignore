@@ -74,3 +74,14 @@ rabbitmq_logs/
 *.gz
 .env
 .env.*
+
+
+# Maven Wrapper
+mvnw
+mvnw.cmd
+
+
+# Test class
+src/test/java/**
+
+
