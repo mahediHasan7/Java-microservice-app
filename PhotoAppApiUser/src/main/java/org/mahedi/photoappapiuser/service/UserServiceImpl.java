@@ -2,7 +2,6 @@ package org.mahedi.photoappapiuser.service;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
-import org.mahedi.photoappapiuser.client.AlbumServiceClient;
 import org.mahedi.photoappapiuser.client.OrderServiceClient;
 import org.mahedi.photoappapiuser.dto.*;
 import org.mahedi.photoappapiuser.entity.Authority;
@@ -12,7 +11,6 @@ import org.mahedi.photoappapiuser.mapper.UserMapper;
 import org.mahedi.photoappapiuser.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.env.Environment;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -20,7 +18,6 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -92,7 +89,7 @@ public class UserServiceImpl implements UserService {
 
 
     @Override
-    public @NonNull UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+    public @NonNull UserDetails loadUserByUsername(@NonNull String username) throws UsernameNotFoundException {
         // here in my case, username is email
         User user = userRepository.findUserByEmail(username);
         if (user == null) {
