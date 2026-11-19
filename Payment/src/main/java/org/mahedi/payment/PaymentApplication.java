@@ -1,13 +1,13 @@
-package org.mahedi.photoappaccountmanagement;
+package org.mahedi.payment;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-public class PhotoAppAccountManagementApplication {
+public class PaymentApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(PhotoAppAccountManagementApplication.class, args);
+        SpringApplication.run(PaymentApplication.class, args);
     }
 
 }
