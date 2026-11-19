@@ -85,8 +85,9 @@ public class UserServiceImpl implements UserService {
     @Override
     public List<OrderResponseDto> getOrdersByUserId(Long userId) {
         LOGGER.debug("Started sending request to album-ws");
-        return orderServiceClient.getOrdersByUserId(userId);
+        List<OrderResponseDto> orders = orderServiceClient.getOrdersByUserId(userId);
         LOGGER.debug("Finished request to album-ws");
+        return orders;
     }
 
 
