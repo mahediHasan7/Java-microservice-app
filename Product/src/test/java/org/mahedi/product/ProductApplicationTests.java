@@ -1,10 +1,10 @@
-package org.mahedi.photoappaccountmanagement;
+package org.mahedi.product;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class PhotoAppAccountManagementApplicationTests {
+class ProductApplicationTests {
 
     @Test
     void contextLoads() {
