@@ -1,5 +1,7 @@
 # Java-microservice
 
+# (add this later in architecture) implemented asynchronous communication between Order and Product services using RabbitMQ and event-driven Saga-style orchestration instead of synchronous Feign calls.
+
 ```
     ┌──────────────┐          ┌──────────────────┐         ┌──────────────────┐
     │   Git Repo   │┄┄┄┄┄┄┄┄┄►│  Config Server   │┄config┄►│  Eureka Server   │
