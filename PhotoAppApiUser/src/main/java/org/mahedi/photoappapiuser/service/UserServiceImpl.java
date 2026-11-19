@@ -3,9 +3,8 @@ package org.mahedi.photoappapiuser.service;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.mahedi.photoappapiuser.client.AlbumServiceClient;
-import org.mahedi.photoappapiuser.dto.AlbumResponseDto;
-import org.mahedi.photoappapiuser.dto.UserCreateDto;
-import org.mahedi.photoappapiuser.dto.UserResponseDto;
+import org.mahedi.photoappapiuser.client.OrderServiceClient;
+import org.mahedi.photoappapiuser.dto.*;
 import org.mahedi.photoappapiuser.entity.Authority;
 import org.mahedi.photoappapiuser.entity.Role;
 import org.mahedi.photoappapiuser.entity.User;
@@ -32,13 +31,15 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final UserMapper userMapper;
     private final BCryptPasswordEncoder bCryptPasswordEncoder;
-    private final RestTemplate restTemplate;
-    private final Environment environment;
-    private final AlbumServiceClient albumServiceClient;
+    private final OrderServiceClient orderServiceClient;
     private final Logger LOGGER = LoggerFactory.getLogger(UserServiceImpl.class);
 
     @Override
     public UserResponseDto createUser(UserCreateDto userCreateDto) {
+        // check if user with the same email already exists
+        if (userRepository.findUserByEmail(userCreateDto.getEmail()) != null) {
+            throw new RuntimeException("User with email: " + userCreateDto.getEmail() + " already exists");
+        }
         User user = userMapper.toEntity(userCreateDto);
         // Encrypt password before save
         user.setPassword(bCryptPasswordEncoder.encode(user.getPassword()));
@@ -49,6 +50,21 @@ public class UserServiceImpl implements UserService {
         } catch (DataIntegrityViolationException e) {
             throw new RuntimeException("User could not be saved: " + e.getMessage());
         }
+    }
+
+    @Override
+    public UserResponseDto updateUser(Long userId, UserUpdateDto userUpdateDto) {
+        // check if user with the same email already exists
+        if (userUpdateDto.getEmail() != null) {
+            User existingUser = userRepository.findUserByEmail(userUpdateDto.getEmail());
+            if (existingUser != null && !existingUser.getId().equals(userId)) {
+                throw new RuntimeException("User with email: " + userUpdateDto.getEmail() + "is registered by another user");
+            }
+        }
+        User user = userRepository.findById(userId).orElseThrow();
+        userMapper.updateUserFromDto(user, userUpdateDto);
+        User updatedUser = userRepository.save(user);
+        return userMapper.toUserResponseDto(updatedUser);
     }
 
     @Override
@@ -63,23 +79,14 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserResponseDto findUserById(Long userId) {
         User user = userRepository.findById(userId).orElseThrow();
-        /*
-            // calling Album Microservice using RestTemplate
-            String albumUrl = environment.getProperty("user.albums.url") + userId;
-            ResponseEntity<List<AlbumResponseDto>> albumsResponse = restTemplate.exchange(
-                    albumUrl,
-                    HttpMethod.GET,
-                    null,
-                    new ParameterizedTypeReference<List<AlbumResponseDto>>() {
-                    });
-            List<AlbumResponseDto> albums = albumsResponse.getBody();
-         */
+        return userMapper.toUserResponseDto(user);
+    }
 
+    @Override
+    public List<OrderResponseDto> getOrdersByUserId(Long userId) {
         LOGGER.debug("Started sending request to album-ws");
-        List<AlbumResponseDto> albums = albumServiceClient.getAlbumsByUserId(userId);
+        return orderServiceClient.getOrdersByUserId(userId);
         LOGGER.debug("Finished request to album-ws");
-
-        return userMapper.toUserResponseDtoWithAlbums(user, albums);
     }
 
 
