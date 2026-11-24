@@ -11,7 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.mahedi.payment.dto.PaymentResponse;
 import org.mahedi.payment.entity.Payment;
 import org.mahedi.payment.enums.PaymentStatus;
-import org.mahedi.payment.event.PaymentEvents.OrderCreatedEvent;
+import org.mahedi.payment.event.PaymentEvents.PaymentRequestedEvent;
 import org.mahedi.payment.event.PaymentEvents.PaymentFailedEvent;
 import org.mahedi.payment.event.PaymentEvents.PaymentRefundedEvent;
 import org.mahedi.payment.event.PaymentEvents.PaymentSessionCreatedEvent;
@@ -46,7 +46,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     private final StripeClient stripeClient;
     private final PaymentRepository repository;
-    private final PaymentEventPublisher events;
+    private final PaymentEventPublisher paymentEventPublisher;
 
     @Value("${payment.success-url:http://localhost:8082/payments/success}")
     private String successUrl;
@@ -60,7 +60,7 @@ public class PaymentServiceImpl implements PaymentService {
 
 
     /**
-        The initiatePayment is called when an order.created event is received.
+        The initiatePayment is called when an order. created event is received.
         The method first checks whether a payment already exists for the order (idempotency).
         If the order data is invalid, a PaymentFailedEvent may be published to RabbitMQ.
         Otherwise, it creates a Stripe Checkout Session, saves the Stripe session ID,
@@ -71,20 +71,20 @@ public class PaymentServiceImpl implements PaymentService {
      */
     @Override
     @Transactional
-    public String initiatePayment(OrderCreatedEvent evt) {
+    public void initiatePayment(PaymentRequestedEvent evt) {
         UUID orderId = evt.orderId();
 
         // RabbitMQ delivers at-least-once, so the consumer must be idempotent.
         if (repository.existsByOrderId(orderId)) {
             log.info("Payment already exists for order {}, ignoring duplicate event", orderId);
-            return "";
+            return;
         }
 
         if (evt.totalAmount() == null || evt.totalAmount() <= 0 || evt.currency() == null) {
             log.error("Invalid order.created event for order {}: {}", orderId, evt);
-            events.publish(RabbitMQConfig.RK_PAYMENT_FAILED,
-                    new PaymentFailedEvent(orderId, "Invalid amount or currency"));
-            return "";
+            PaymentFailedEvent paymentFailedEvent = new PaymentFailedEvent(orderId, "Invalid amount or currency");
+            paymentEventPublisher.publish(RabbitMQConfig.PAYMENT_FAILED_ROUTING_KEY, paymentFailedEvent);
+            return;
         }
 
         Payment payment = new Payment();
@@ -139,22 +139,42 @@ public class PaymentServiceImpl implements PaymentService {
             payment.setStatus(PaymentStatus.CREATED);
             repository.save(payment);
 
-            events.publish(RabbitMQConfig.RK_SESSION_CREATED,
-                    new PaymentSessionCreatedEvent(orderId, session.getUrl()));
+            PaymentSessionCreatedEvent sessionCreatedEvent = new PaymentSessionCreatedEvent(orderId, session.getUrl());
+            paymentEventPublisher.publish(RabbitMQConfig.PAYMENT_SESSION_CREATED_ROUTING_KEY, sessionCreatedEvent);
 
-            return session.getUrl();
 
         } catch (StripeException e) {
             log.error("Stripe checkout session creation failed for order {}", orderId, e);
             payment.setStatus(PaymentStatus.FAILED);
             repository.save(payment);
-            events.publish(RabbitMQConfig.RK_PAYMENT_FAILED,
-                    new PaymentFailedEvent(orderId, e.getMessage()));
+
+            PaymentFailedEvent paymentFailedEvent = new PaymentFailedEvent(orderId, e.getMessage());
+            paymentEventPublisher.publish(RabbitMQConfig.PAYMENT_FAILED_ROUTING_KEY, paymentFailedEvent);
         }
 
-        return "";
     }
 
+
+    /**
+     The syncWithStripe method asks Stripe directly for the current state of a Checkout Session
+     and applies it locally by reusing handlePaid / handleUnpaid.
+     It is called from the success redirect and from the reconciliation job, so a payment is
+     still confirmed when the webhook (Stripe CLI locally) never arrives.
+     The status always comes from Stripe's API, never from the browser, and both handlers are
+     idempotent, so calling this together with a real webhook is safe.
+     */
+    @Override
+    @Transactional
+    public void syncWithStripe(String sessionId) throws StripeException {
+        Session session = stripeClient.checkout().sessions().retrieve(sessionId);
+
+        if ("paid".equals(session.getPaymentStatus())) {
+            handlePaid(session.getId(), session.getPaymentIntent());
+        } else if ("expired".equals(session.getStatus())) {
+            handleUnpaid(session.getId(), "Checkout session expired");
+        }
+        // otherwise the session is still open or the payment is still processing: leaving it alone
+    }
 
     /**
         The handlePaid method is called when Stripe sends a webhook indicating that a payment has been successfully completed.
@@ -180,25 +200,26 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setStripePaymentIntentId(paymentIntentId); // needed later for refunds
         repository.save(payment);
 
-        events.publish(RabbitMQConfig.RK_PAYMENT_SUCCEEDED, new PaymentSucceededEvent(payment.getOrderId()));
+        PaymentSucceededEvent paymentSucceededEvent = new PaymentSucceededEvent(payment.getOrderId());
+        paymentEventPublisher.publish(RabbitMQConfig.PAYMENT_SUCCEEDED_ROUTING_KEY, paymentSucceededEvent);
     }
 
     /**
         The handleUnpaid method is called when Stripe sends a webhook indicating that a payment has failed or expired.
         It retrieves the corresponding Payment entity from the database using the Stripe session ID.
         If the payment is found and its status is still CREATED, it updates the status to EXPIRED,
-        saves the payment, and publishes a PaymentFailedEvent to RabbitMQ with the provided reason.
+        saves the payment, and publishes a PaymentFailedEvent to RabbitMQ.
      */
     @Override
     @Transactional
-    public void handleUnpaid(String sessionId, String reason) {
+    public void handleUnpaid(String sessionId, String eventType) {
         Payment payment = repository.findByStripeSessionId(sessionId).orElse(null);
         if (payment == null) {
             log.warn("Received unpaid webhook for unknown checkout session {}", sessionId);
             return;
         }
 
-        // Never overwrite a payment that already succeeded.
+        // Ignore payments that have already moved beyond the initial CREATED state. Stripe may deliver the same event several times
         if (payment.getStatus() != PaymentStatus.CREATED) {
             return;
         }
@@ -206,8 +227,11 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setStatus(PaymentStatus.EXPIRED);
         repository.save(payment);
 
-        events.publish(RabbitMQConfig.RK_PAYMENT_FAILED, new PaymentFailedEvent(payment.getOrderId(), reason));
+        // Publish a PaymentFailedEvent to RabbitMQ
+        PaymentFailedEvent paymentFailedEvent = new PaymentFailedEvent(payment.getOrderId(), eventType);
+        paymentEventPublisher.publish(RabbitMQConfig.PAYMENT_FAILED_ROUTING_KEY, paymentFailedEvent);
     }
+
 
     /**
         The refund method is called to initiate a refund for a payment associated with a specific order ID.
@@ -229,6 +253,7 @@ public class PaymentServiceImpl implements PaymentService {
                     "Only succeeded payments can be refunded. Current status: " + payment.getStatus());
         }
 
+
         stripeClient.refunds().create(
                 RefundCreateParams.builder()
                         .setPaymentIntent(payment.getStripePaymentIntentId())
@@ -241,7 +266,8 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setStatus(PaymentStatus.REFUNDED);
         repository.save(payment);
 
-        events.publish(RabbitMQConfig.RK_PAYMENT_REFUNDED, new PaymentRefundedEvent(orderId));
+        PaymentRefundedEvent paymentRefundedEvent = new PaymentRefundedEvent(payment.getOrderId());
+        paymentEventPublisher.publish(RabbitMQConfig.PAYMENT_REFUNDED_ROUTING_KEY, paymentRefundedEvent);
 
         return toResponse(payment);
     }

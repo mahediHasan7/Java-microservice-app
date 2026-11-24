@@ -6,7 +6,4 @@ public class PaymentFailedException extends RuntimeException {
         super(message);
     }
 
-    public PaymentFailedException(String message, Throwable cause) {
-        super(message, cause);
-    }
 }

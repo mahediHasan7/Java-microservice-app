@@ -8,7 +8,7 @@ public final class PaymentEvents {
     }
 
     /** Consumed: published by the order service after stock is reserved. totalAmount is in minor units (cents). */
-    public record OrderCreatedEvent(UUID orderId, Long totalAmount, String currency, String customerEmail) {
+    public record PaymentRequestedEvent(UUID orderId, Long totalAmount, String currency, String customerEmail) {
     }
 
     /** Published: payment link is ready. */

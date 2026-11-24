@@ -12,20 +12,31 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
-    // Exchanges
-    public static final String ORDER_EXCHANGE = "order.events";
-    public static final String PAYMENT_EXCHANGE = "payment.events";
-
-    // Consumed
-    public static final String ORDER_CREATED_QUEUE = "payment.order-created";
-    public static final String ORDER_CREATED_DLQ = "payment.order-created.dlq";
-    public static final String RK_ORDER_CREATED = "order.created";
+    //! Publish an event to the exchange that owns the event, not the service that needs it.
+    /**
+     * The publisher owns the exchange and the routing key.
+     * The consumer owns its queue and the binding. A binding connects a queue to an exchange using a routing key.
+     * Bindings are declared in the consuming service, not the publishing service.
+     * This service:
+     * - Publishes events to the payment exchange
+     * - Consumes events from the order exchange
+     */
 
     // Published
-    public static final String RK_SESSION_CREATED = "payment.session.created";
-    public static final String RK_PAYMENT_SUCCEEDED = "payment.succeeded";
-    public static final String RK_PAYMENT_FAILED = "payment.failed";
-    public static final String RK_PAYMENT_REFUNDED = "payment.refunded";
+    public static final String PAYMENT_EXCHANGE = "payment.exchange";
+    public static final String PAYMENT_SESSION_CREATED_ROUTING_KEY = "payment.session.created";
+    public static final String PAYMENT_FAILED_ROUTING_KEY = "payment.failed";
+    public static final String PAYMENT_SUCCEEDED_ROUTING_KEY = "payment.succeeded";
+    public static final String PAYMENT_REFUNDED_ROUTING_KEY = "payment.refunded";
+
+    // Consumed
+    public static final String ORDER_EXCHANGE = "order.exchange";
+    public static final String PAYMENT_REQUESTED_ROUTING_KEY = "payment.requested";
+    public static final String PAYMENT_REQUESTED_QUEUE = "payment.request.queue";
+
+
+    @Bean
+    public TopicExchange paymentExchange() { return new TopicExchange(PAYMENT_EXCHANGE, true, false); }
 
     @Bean
     public TopicExchange orderExchange() {
@@ -33,30 +44,26 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    public TopicExchange paymentExchange() {
-        return new TopicExchange(PAYMENT_EXCHANGE, true, false);
-    }
-
-    @Bean
-    public Queue orderCreatedQueue() {
+    public Queue paymentRequestedQueue() {
         // Messages rejected after retries go to the DLQ via the default exchange.
-        return QueueBuilder.durable(ORDER_CREATED_QUEUE)
+        return QueueBuilder.durable(PAYMENT_REQUESTED_QUEUE)
                 .deadLetterExchange("")
-                .deadLetterRoutingKey(ORDER_CREATED_DLQ)
+                .deadLetterRoutingKey(PAYMENT_REQUESTED_QUEUE + ".dlq")
                 .build();
     }
 
     @Bean
-    public Queue orderCreatedDlq() {
-        return QueueBuilder.durable(ORDER_CREATED_DLQ).build();
+    public Queue paymentRequestedDlq() {
+        return QueueBuilder.durable(PAYMENT_REQUESTED_QUEUE + ".dlq").build();
     }
 
     @Bean
-    public Binding orderCreatedBinding() {
-        return BindingBuilder.bind(orderCreatedQueue())
+    public Binding paymentRequestedBinding() {
+        return BindingBuilder.bind(paymentRequestedQueue())
                 .to(orderExchange())
-                .with(RK_ORDER_CREATED);
+                .with(PAYMENT_REQUESTED_ROUTING_KEY);
     }
+
 
     @Bean
     public MessageConverter messageConverter() {
@@ -79,6 +86,10 @@ public class RabbitMQConfig {
                     message.getMessageProperties()
                             .setDeliveryMode(
                                     MessageDeliveryMode.PERSISTENT);
+                    // Remove Spring type headers to avoid deserialization issues in other services
+                    message.getMessageProperties().getHeaders().remove("__TypeId__");
+                    message.getMessageProperties().getHeaders().remove("__ContentTypeId__");
+                    message.getMessageProperties().getHeaders().remove("__KeyTypeId__");
                     return message;
                 });
 

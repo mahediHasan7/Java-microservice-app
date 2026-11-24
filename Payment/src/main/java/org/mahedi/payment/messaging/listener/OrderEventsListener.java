@@ -2,7 +2,7 @@ package org.mahedi.payment.messaging.listener;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.mahedi.payment.event.PaymentEvents.OrderCreatedEvent;
+import org.mahedi.payment.event.PaymentEvents.PaymentRequestedEvent;
 import org.mahedi.payment.config.RabbitMQConfig;
 import org.mahedi.payment.service.PaymentService;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -15,9 +15,9 @@ public class OrderEventsListener {
 
     private final PaymentService paymentService;
 
-    @RabbitListener(queues = RabbitMQConfig.ORDER_CREATED_QUEUE)
-    public void onOrderCreated(OrderCreatedEvent event) {
-        log.info("Received order.created for order {}", event.orderId());
+    @RabbitListener(queues = RabbitMQConfig.PAYMENT_REQUESTED_QUEUE)
+    public void onOrderCreated(PaymentRequestedEvent event) {
+        log.info("RECEIVED EVENT; {}", event);
         paymentService.initiatePayment(event);
     }
 }
