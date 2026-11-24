@@ -32,10 +32,10 @@ public class OrderItem {
     private Integer quantity;
 
     @Column(nullable = false, name = "unit_price")
-    private Double unitPrice;
+    private Long unitPrice;;
 
     @Column(nullable = false, name = "subtotal")
-    private Double subtotal;
+    private Long subtotal;
 }
 
 

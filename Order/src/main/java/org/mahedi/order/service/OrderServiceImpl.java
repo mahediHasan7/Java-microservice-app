@@ -1,21 +1,29 @@
 package org.mahedi.order.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.mahedi.order.client.ProductServiceClient;
+import org.mahedi.order.config.RabbitMQConfig;
 import org.mahedi.order.dto.*;
 import org.mahedi.order.entity.Order;
 import org.mahedi.order.entity.OrderItem;
 import org.mahedi.order.entity.ShippingAddress;
 import org.mahedi.order.enums.OrderStatus;
+import org.mahedi.order.event.OrderEvents.OrderCreatedEvent;
+import org.mahedi.order.event.OrderEvents.StockAdjustmentEvent;
+import org.mahedi.order.event.OrderEvents.OrderItemEvent;
+import org.mahedi.order.event.PaymentEvents.PaymentRequestedEvent;
 import org.mahedi.order.mapper.OrderMapper;
-import org.mahedi.order.messaging.publisher.OrderEventPublisher;
 import org.mahedi.order.repository.OrderRepository;
+import org.mahedi.order.messaging.publisher.OrderEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class OrderServiceImpl implements OrderService {
     private final OrderRepository orderRepository;
     private final OrderMapper orderMapper;
@@ -24,14 +32,16 @@ public class OrderServiceImpl implements OrderService {
 
 
     @Override
+    @Transactional
     public OrderResponseDto createOrder(OrderCreateDto order) {
         Order orderEntity = new Order();
         orderEntity.setUserId(order.getUserId());
+        orderEntity.setUserEmail(order.getUserEmail());
         orderEntity.setStatus(OrderStatus.PENDING);
 
         // validate products and calculate total amount
         Map<UUID, ProductResponse> products = new HashMap<>();
-        double total = 0;
+        long total = 0L;
         for (var item : order.getOrderItems()) {
 
             ProductResponse product = productServiceClient.getProductById(item.getProductId());
@@ -56,22 +66,107 @@ public class OrderServiceImpl implements OrderService {
 
         Order savedOrder = orderRepository.save(orderEntity);
 
-        // Sending order created event to rabbitmq
-        orderEventPublisher.sendOrderCreatedEvent(savedOrder);
+        // Sending order created event to Order exchange
+                List<OrderItemEvent> items = savedOrder.getOrderItems()
+                .stream()
+                .map(item -> new OrderItemEvent(
+                        item.getProductId(),
+                        item.getQuantity()
+                ))
+                .toList();
+
+        log.info("Order created: {}", savedOrder.getId());
+
+        OrderCreatedEvent orderCreatedEvent = new OrderCreatedEvent( savedOrder.getId(), items );
+
+        orderEventPublisher.publish(RabbitMQConfig.ORDER_CREATED_ROUTING_KEY, orderCreatedEvent);
 
         return orderMapper.toResponseDto(savedOrder);
     }
 
     @Override
+    @Transactional( readOnly = true )
     public OrderResponseDto getOrderById(UUID id) {
         Order order = orderRepository.findById(id).orElseThrow();
         return orderMapper.toResponseDto(order);
     }
 
     @Override
+    @Transactional( readOnly = true )
     public List<OrderResponseDto> getOrderByUserId(Long userId) {
        List<Order> orders = orderRepository.getOrdersByUserId(userId);
        return orders.stream().map(orderMapper::toResponseDto).toList();
+    }
+
+    @Transactional
+    public void processPaymentRefunded(UUID orderId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalStateException("Order not found: " + orderId));
+
+        // RabbitMQ is at-least-once: ignore duplicates so stock isn't released twice
+        if (order.getStatus() == OrderStatus.REFUNDED) {
+            return;
+        }
+
+        order.setStatus(OrderStatus.REFUNDED);
+        orderRepository.save(order);
+
+        // Publish StockAdjustmentEvent to product exchange to release stock
+        List<OrderItemEvent> items = order.getOrderItems()
+                .stream()
+                .map(item -> new OrderItemEvent(
+                        item.getProductId(),
+                        item.getQuantity()
+                ))
+                .toList();
+
+        StockAdjustmentEvent stockAdjustmentEvent = new StockAdjustmentEvent(order.getId(), items);
+
+        orderEventPublisher.publish(RabbitMQConfig.STOCK_ADJUSTMENT_ROUTING_KEY, stockAdjustmentEvent);
+    }
+
+    @Override
+    @Transactional
+    public void processStockReservationResult(UUID orderId, boolean success) {
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        if (success) {
+            order.setStatus(OrderStatus.STOCK_RESERVED);
+            orderRepository.save(order);
+
+            // Send PaymentRequestedEvent to order exchange
+            PaymentRequestedEvent paymentRequestedEvent = new PaymentRequestedEvent(order.getId(), order.getTotalAmount(), "usd", order.getUserEmail());
+
+            orderEventPublisher.publish(RabbitMQConfig.PAYMENT_REQUESTED_ROUTING_KEY, paymentRequestedEvent);
+
+        } else {
+            order.setStatus(OrderStatus.CANCELLED);
+            orderRepository.save(order);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void processPaymentSessionCreated(UUID orderId, String checkoutUrl) {
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        order.setCheckoutUrl(checkoutUrl);
+        order.setStatus(OrderStatus.PAYMENT_PENDING);
+        orderRepository.save(order);
+    }
+
+    @Override
+    @Transactional
+    public void processPaymentSucceeded(UUID orderId) {
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        order.setStatus(OrderStatus.PAID);
+        orderRepository.save(order);
+    }
+
+    @Override
+    @Transactional
+    public void processPaymentFailed(UUID orderId) {
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        order.setStatus(OrderStatus.PAYMENT_FAILED);
+        orderRepository.save(order);
     }
 
     private ShippingAddress createShippingAddress(OrderCreateDto dto) {

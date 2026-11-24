@@ -18,6 +18,9 @@ public class OrderCreateDto {
     @NotNull
     private Long userId;
 
+    @NotNull
+    private String userEmail;
+
     @NotEmpty
     @Valid
     private List<OrderItemDto> orderItems;
@@ -32,6 +35,7 @@ public class OrderCreateDto {
 /*
 {
     "userId": 1,
+    "userEmail": "user@example.com",
     "items": [
         {
             "productId": 1,

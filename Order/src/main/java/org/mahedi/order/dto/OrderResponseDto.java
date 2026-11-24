@@ -13,6 +13,7 @@ import java.util.UUID;
 public class OrderResponseDto {
     private UUID id;
     private Long userId;
+    private String userEmail;
     private Double totalAmount;
     private String status;
     private LocalDateTime createdAt;

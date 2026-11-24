@@ -25,12 +25,18 @@ public class Order {
     @Column(nullable = false, name = "user_id")
     private Long userId;
 
+    @Column(nullable = false, name = "user_email")
+    private String userEmail;
+
     @Column(nullable = false, name = "total_amount")
-    private Double totalAmount;
+    private Long totalAmount;
 
     @Column(nullable = false, name = "status")
     @Enumerated(EnumType.STRING)
     private OrderStatus status;
+
+    @Column(name = "checkout_url", length = 2048)
+    private String checkoutUrl;
 
     @Column(nullable = false, name = "created_at")
     private LocalDateTime createdAt;
