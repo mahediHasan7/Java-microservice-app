@@ -25,7 +25,7 @@ public class InitialProductSetup {
         productRepository.saveAll(List.of(
                 Product.builder()
                         .name("Laptop")
-                        .price(999.99)
+                        .price(99999L)
                         .description("Business laptop")
                         .sku("LP-1001")
                         .stock(25)
@@ -34,7 +34,7 @@ public class InitialProductSetup {
 
                 Product.builder()
                         .name("Smartphone")
-                        .price(699.99)
+                        .price(69999L)
                         .description("Android smartphone")
                         .sku("SP-1002")
                         .stock(40)
@@ -43,7 +43,7 @@ public class InitialProductSetup {
 
                 Product.builder()
                         .name("Headphones")
-                        .price(149.99)
+                        .price(14999L)
                         .description("Wireless headphones")
                         .sku("HP-1003")
                         .stock(60)
@@ -52,7 +52,7 @@ public class InitialProductSetup {
 
                 Product.builder()
                         .name("Keyboard")
-                        .price(89.99)
+                        .price(8999L)
                         .description("Mechanical keyboard")
                         .sku("KB-1004")
                         .stock(35)
@@ -61,7 +61,7 @@ public class InitialProductSetup {
 
                 Product.builder()
                         .name("Monitor")
-                        .price(399.99)
+                        .price(39999L)
                         .description("27-inch 4K monitor")
                         .sku("MN-1005")
                         .stock(15)

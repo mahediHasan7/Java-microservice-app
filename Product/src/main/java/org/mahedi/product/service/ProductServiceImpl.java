@@ -2,11 +2,14 @@ package org.mahedi.product.service;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.mahedi.product.config.RabbitMQConfig;
 import org.mahedi.product.dto.ProductCreateDto;
 import org.mahedi.product.dto.ProductResponseDto;
 import org.mahedi.product.entity.Product;
-import org.mahedi.product.event.OrderItemEvent;
+import org.mahedi.product.event.ProductEvents.OrderItemEvent;
+import org.mahedi.product.event.ProductEvents.StockResultEvent;
 import org.mahedi.product.mapper.ProductMapper;
+import org.mahedi.product.messaging.publisher.ProductEventPublisher;
 import org.mahedi.product.repository.ProductRepository;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +21,7 @@ import java.util.UUID;
 public class ProductServiceImpl implements ProductService {
     private final ProductRepository productRepository;
     private final ProductMapper productMapper;
+    private final ProductEventPublisher eventPublisher;
 
     @Override
     public List<ProductResponseDto> findAllProducts() {
@@ -77,27 +81,44 @@ public class ProductServiceImpl implements ProductService {
 
     @Transactional
     @Override
-    public boolean reserveStock(List<OrderItemEvent> items) {
+    public void reserveStock(UUID orderId, List<OrderItemEvent> items) {
 
         for (OrderItemEvent item : items) {
 
-            Product product = productRepository.findById(item.getProductId()).orElseThrow();
+            Product product = productRepository.findById(item.productId()).orElseThrow();
 
-            if (product.getStock() < item.getQuantity()) {
-                return false;
+            if (product.getStock() < item.quantity()) {
+                eventPublisher.publish(
+                        RabbitMQConfig.STOCK_RESULT_ROUTING_KEY,
+                        new StockResultEvent(orderId, false));
             }
         }
 
         for (OrderItemEvent item : items) {
 
-            Product product = productRepository.findById(item.getProductId()).orElseThrow();
+            Product product = productRepository.findById(item.productId()).orElseThrow();
 
-            product.setStock( product.getStock() - item.getQuantity() );
+            product.setStock( product.getStock() - item.quantity() );
 
             productRepository.save(product);
         }
 
-        return true;
+        eventPublisher.publish(
+                RabbitMQConfig.STOCK_RESULT_ROUTING_KEY,
+                new StockResultEvent(orderId, true));
+
+    }
+
+    @Override
+    public void adjustStock(List<OrderItemEvent> items) {
+        for (OrderItemEvent item : items) {
+
+            Product product = productRepository.findById(item.productId()).orElseThrow();
+
+            product.setStock( product.getStock() + item.quantity() );
+
+            productRepository.save(product);
+        }
     }
 }
 

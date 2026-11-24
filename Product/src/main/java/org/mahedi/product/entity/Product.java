@@ -22,7 +22,7 @@ public class Product {
     private String name;
 
     @Column(nullable = false)
-    private Double price;
+    private Long price;
 
     @Column(length = 1000)
     private String description;

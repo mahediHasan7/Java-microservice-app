@@ -20,7 +20,7 @@ public class ProductCreateDto {
 
     @NotNull
     @Min(0)
-    private Double price;
+    private Long price;
 
     @NotNull
     @Min(0)

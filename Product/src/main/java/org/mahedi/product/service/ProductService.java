@@ -2,7 +2,7 @@ package org.mahedi.product.service;
 
 import org.mahedi.product.dto.ProductCreateDto;
 import org.mahedi.product.dto.ProductResponseDto;
-import org.mahedi.product.event.OrderItemEvent;
+import org.mahedi.product.event.ProductEvents.OrderItemEvent;
 
 import java.util.List;
 import java.util.UUID;
@@ -14,5 +14,6 @@ public interface ProductService {
     ProductResponseDto createProduct(ProductCreateDto product);
     ProductResponseDto updateProduct(UUID productId, ProductCreateDto product);
     String deleteProduct(UUID productId);
-    boolean reserveStock(List<OrderItemEvent> items);
+    void reserveStock(UUID orderId, List<OrderItemEvent> items);
+    void adjustStock(List<OrderItemEvent> items);
 }
