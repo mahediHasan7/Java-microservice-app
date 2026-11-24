@@ -9,6 +9,7 @@ import org.mahedi.order.entity.Order;
 import org.mahedi.order.entity.OrderItem;
 import org.mahedi.order.entity.ShippingAddress;
 import org.mahedi.order.enums.OrderStatus;
+import org.mahedi.order.event.NotificationEvents;
 import org.mahedi.order.event.OrderEvents.OrderCreatedEvent;
 import org.mahedi.order.event.OrderEvents.StockAdjustmentEvent;
 import org.mahedi.order.event.OrderEvents.OrderItemEvent;
@@ -123,6 +124,15 @@ public class OrderServiceImpl implements OrderService {
         StockAdjustmentEvent stockAdjustmentEvent = new StockAdjustmentEvent(order.getId(), items);
 
         orderEventPublisher.publish(RabbitMQConfig.STOCK_ADJUSTMENT_ROUTING_KEY, stockAdjustmentEvent);
+
+        // Publish order cancelled notification to Order Exchange
+        NotificationEvents.OrderCancelledNotificationEvent notificationEvent = new NotificationEvents.OrderCancelledNotificationEvent(
+                order.getId(),
+                "John Doe",
+                order.getUserEmail(),
+                order.getTotalAmount()
+        );
+        orderEventPublisher.publish(RabbitMQConfig.ORDER_CANCELLED_NOTIFICATION_ROUTING_KEY, notificationEvent);
     }
 
     @Override
@@ -159,6 +169,15 @@ public class OrderServiceImpl implements OrderService {
         Order order = orderRepository.findById(orderId).orElseThrow();
         order.setStatus(OrderStatus.PAID);
         orderRepository.save(order);
+
+        // Publish order confirmed notification to Order Exchange
+        NotificationEvents.OrderConfirmedNotificationEvent notificationEvent = new NotificationEvents.OrderConfirmedNotificationEvent(
+                order.getId(),
+                "John Doe",
+                order.getUserEmail(),
+                order.getTotalAmount()
+        );
+        orderEventPublisher.publish(RabbitMQConfig.ORDER_CONFIRMED_NOTIFICATION_ROUTING_KEY, notificationEvent);
     }
 
     @Override
@@ -167,6 +186,15 @@ public class OrderServiceImpl implements OrderService {
         Order order = orderRepository.findById(orderId).orElseThrow();
         order.setStatus(OrderStatus.PAYMENT_FAILED);
         orderRepository.save(order);
+
+        // Publish order cancelled notification to Order Exchange
+        NotificationEvents.OrderCancelledNotificationEvent notificationEvent = new NotificationEvents.OrderCancelledNotificationEvent(
+                order.getId(),
+                "John Doe",
+                order.getUserEmail(),
+                order.getTotalAmount()
+        );
+        orderEventPublisher.publish(RabbitMQConfig.ORDER_CANCELLED_NOTIFICATION_ROUTING_KEY, notificationEvent);
     }
 
     private ShippingAddress createShippingAddress(OrderCreateDto dto) {

@@ -28,6 +28,8 @@ public class RabbitMQConfig {
     public static final String ORDER_CREATED_ROUTING_KEY = "order.created";
     public static final String PAYMENT_REQUESTED_ROUTING_KEY = "payment.requested";
     public static final String STOCK_ADJUSTMENT_ROUTING_KEY = "stock.adjustment";
+    public static final String ORDER_CONFIRMED_NOTIFICATION_ROUTING_KEY = "notification.order.confirmed";
+    public static final String ORDER_CANCELLED_NOTIFICATION_ROUTING_KEY = "notification.order.cancelled";
 
     // Consumed
     public static final String PRODUCT_EXCHANGE = "product.exchange";
