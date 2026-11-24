@@ -158,6 +158,16 @@ spring:
                 - Path=/payments/**
                 - Method=POST,GET,PUT,DELETE
 
+
+# Notification-ws routes
+
+            # Notification-ws endpoints
+            - id: notifications-ws
+              uri: lb://notifications-ws
+              predicates:
+                - Path=/notifications/**
+                - Method=POST
+
 eureka:
   instance:
     instance-id: ${spring.application.name}:${random.value}
