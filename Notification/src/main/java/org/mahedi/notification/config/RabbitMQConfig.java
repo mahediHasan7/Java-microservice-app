@@ -50,7 +50,7 @@ public class RabbitMQConfig {
 
 
     @Bean
-    public Declarables paymentEventsBindings() {
+    public Declarables orderNotificationBindings() {
         return new Declarables(
                 BindingBuilder.bind(notificationQueue())
                         .to(orderExchange())
