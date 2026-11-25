@@ -146,7 +146,16 @@ spring:
               uri: lb://orders-ws
               predicates:
                 - Path=/orders/**
-                - Method=POST,GET,PUT,DELETE
+                - Method=GET
+
+            # Order-ws POST endpoints
+            - id: orders-ws
+              uri: lb://orders-ws
+              predicates:
+                - Path=/orders/**
+                - Method=POST
+              filters:
+                - AuthorizationHeaderFilter
 
 
 # Payment-ws routes
