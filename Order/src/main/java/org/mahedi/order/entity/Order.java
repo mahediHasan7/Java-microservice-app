@@ -21,12 +21,14 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-
     @Column(nullable = false, name = "user_id")
     private Long userId;
 
     @Column(nullable = false, name = "user_email")
     private String userEmail;
+
+    @Column(nullable = false, name = "user_name")
+    private String userName;
 
     @Column(nullable = false, name = "total_amount")
     private Long totalAmount;

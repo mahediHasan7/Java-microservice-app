@@ -15,12 +15,6 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 public class OrderCreateDto {
-    @NotNull
-    private Long userId;
-
-    @NotNull
-    private String userEmail;
-
     @NotEmpty
     @Valid
     private List<OrderItemDto> orderItems;
@@ -34,8 +28,6 @@ public class OrderCreateDto {
 // based on the above here is a sample body for the order create dto
 /*
 {
-    "userId": 1,
-    "userEmail": "user@example.com",
     "items": [
         {
             "productId": 1,

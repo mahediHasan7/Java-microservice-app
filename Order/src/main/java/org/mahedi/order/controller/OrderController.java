@@ -5,7 +5,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.mahedi.order.dto.OrderCreateDto;
 import org.mahedi.order.dto.OrderResponseDto;
+import org.mahedi.order.service.JwtClaimsService;
 import org.mahedi.order.service.OrderService;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,12 +19,15 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class OrderController {
     private final OrderService orderService;
-
+    private final JwtClaimsService jwtClaimsService;
 
     // POST /orders
     @PostMapping
-    public ResponseEntity<OrderResponseDto> createOrder(@Valid @RequestBody OrderCreateDto orderCreateDto) {
-        OrderResponseDto orderResponseDto = orderService.createOrder(orderCreateDto);
+    public ResponseEntity<OrderResponseDto> createOrder(
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
+            @Valid @RequestBody OrderCreateDto orderCreateDto) {
+        var customerIdentity = jwtClaimsService.extract(authorization);
+        OrderResponseDto orderResponseDto = orderService.createOrder(orderCreateDto,customerIdentity);
         return ResponseEntity.ok(orderResponseDto);
     }
 

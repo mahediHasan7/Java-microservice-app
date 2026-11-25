@@ -34,10 +34,8 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
-    public OrderResponseDto createOrder(OrderCreateDto order) {
+    public OrderResponseDto createOrder(OrderCreateDto order, CustomerIdentity customerIdentity) {
         Order orderEntity = new Order();
-        orderEntity.setUserId(order.getUserId());
-        orderEntity.setUserEmail(order.getUserEmail());
         orderEntity.setStatus(OrderStatus.PENDING);
 
         // validate products and calculate total amount
@@ -64,6 +62,11 @@ public class OrderServiceImpl implements OrderService {
         // create and set orderItems
         List<OrderItem> orderItems = createOrderItems(order, orderEntity, products);
         orderEntity.setOrderItems(orderItems);
+
+        // set customer identity
+        orderEntity.setUserId(customerIdentity.userId());
+        orderEntity.setUserEmail(customerIdentity.email());
+        orderEntity.setUserName(customerIdentity.name());
 
         Order savedOrder = orderRepository.save(orderEntity);
 
@@ -125,10 +128,10 @@ public class OrderServiceImpl implements OrderService {
 
         orderEventPublisher.publish(RabbitMQConfig.STOCK_ADJUSTMENT_ROUTING_KEY, stockAdjustmentEvent);
 
-        // Publish order cancelled notification to Order Exchange
+        // Publish order canceled notification to Order Exchange
         NotificationEvents.OrderCancelledNotificationEvent notificationEvent = new NotificationEvents.OrderCancelledNotificationEvent(
                 order.getId(),
-                "John Doe",
+                order.getUserName(),
                 order.getUserEmail(),
                 order.getTotalAmount()
         );
@@ -173,7 +176,7 @@ public class OrderServiceImpl implements OrderService {
         // Publish order confirmed notification to Order Exchange
         NotificationEvents.OrderConfirmedNotificationEvent notificationEvent = new NotificationEvents.OrderConfirmedNotificationEvent(
                 order.getId(),
-                "John Doe",
+                order.getUserName(),
                 order.getUserEmail(),
                 order.getTotalAmount()
         );
@@ -187,10 +190,10 @@ public class OrderServiceImpl implements OrderService {
         order.setStatus(OrderStatus.PAYMENT_FAILED);
         orderRepository.save(order);
 
-        // Publish order cancelled notification to Order Exchange
+        // Publish order canceled notification to Order Exchange
         NotificationEvents.OrderCancelledNotificationEvent notificationEvent = new NotificationEvents.OrderCancelledNotificationEvent(
                 order.getId(),
-                "John Doe",
+                order.getUserName(),
                 order.getUserEmail(),
                 order.getTotalAmount()
         );

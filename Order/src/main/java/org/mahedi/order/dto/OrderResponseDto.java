@@ -14,6 +14,7 @@ public class OrderResponseDto {
     private UUID id;
     private Long userId;
     private String userEmail;
+    private String userName;
     private Double totalAmount;
     private String status;
     private LocalDateTime createdAt;
