@@ -72,7 +72,7 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    public Declarables paymentEventsBindings() {
+    public Declarables bindings() {
         return new Declarables(
                 BindingBuilder.bind(orderCreatedQueue()).to(orderExchange()).with(ORDER_CREATED_ROUTING_KEY),
                 BindingBuilder.bind(stockAdjustmentQueue()).to(orderExchange()).with(STOCK_ADJUSTMENT_ROUTING_KEY)
