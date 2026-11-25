@@ -66,19 +66,18 @@ public class InitialUserSetup {
     }
 
     @Transactional
-    protected User createAdminUser(Role adminRole) {
+    protected void createAdminUser(Role adminRole) {
         User admin = new User();
-        admin.setFirstName("Mahedi");
-        admin.setLastName("Hasan");
-        admin.setEmail("example@example.com");
+        admin.setFirstName("Craig");
+        admin.setLastName("David");
+        admin.setEmail("banglaud@gmail.com");
         admin.setPassword(bCryptPasswordEncoder.encode("test"));
         admin.setRoles(List.of(adminRole));
 
-        User storedUser = userRepository.findUserByEmail("example@example.com");
+        User storedUser = userRepository.findUserByEmail("banglaud@gmail.com");
         if (storedUser == null) {
-            return userRepository.save(admin);
+            userRepository.save(admin);
         }
 
-        return admin;
     }
 }

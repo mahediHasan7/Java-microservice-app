@@ -83,6 +83,9 @@ public class AuthenticationFilter extends UsernamePasswordAuthenticationFilter {
         Instant now = Instant.now();
         String token = Jwts.builder()
                 .subject(userId)
+                .claim("email", userEmail)
+                .claim("name", user.getFirstName() + " " + user.getLastName())
+                .claim("userId", userId)
                 .claim("scopes", auth.getAuthorities().stream().map(grantedAuthority -> grantedAuthority.getAuthority()).toList())
                 .expiration(Date.from(now.plusMillis(Long.parseLong(environment.getProperty("token.expiration.time", "900000")))))
                 .issuedAt(Date.from(now))
