@@ -39,7 +39,7 @@ public class UserController {
 
     // GET /users/{userId}
     //    @PreAuthorize("T(java.lang.Long).valueOf(principal) == #userId")
-    @PostAuthorize("T(java.lang.Long).valueOf(principal) == returnObject.body.id")
+    @PostAuthorize("T(java.lang.Long).valueOf(authentication.principal) == returnObject.body.id")
     @GetMapping("/{userId}")
     public ResponseEntity<UserResponseDto> getUserDetails(@PathVariable Long userId) {
         UserResponseDto userResponseDto = userService.findUserById(userId);
