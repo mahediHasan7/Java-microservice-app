@@ -1,67 +1,186 @@
-Use a mix of test types; you don’t need to make every test an end-to-end test.
+# Test organization for a Spring Boot microservices showcase
 
-### 1. Unit tests — business logic in isolation
+## Core rules
 
-Use mocks for repositories, Feign clients, Stripe, and event publishers. These should be the bulk of your tests.
+1. **Each service owns its tests.** Tests live in `src/test` of that service, not in a shared "tests" project.
+2. **Mirror the main package structure.** `service/PaymentService` is tested by `service/PaymentServiceTest`, which
+   makes tests easy to find.
+3. **Separate fast tests from slow ones by name.**
 
-- **User:** create user; reject duplicate email; encode password; update user; reject missing user or another user’s
-  email; find by ID/email; load user details and authorities.
-- **Product:** create/update/delete; find by ID/SKU; reject duplicate SKU; reserve stock successfully; reject
-  insufficient stock without changing inventory; release stock.
-- **Order:** calculate totals and item subtotals; reject insufficient product stock; save a pending order and publish
-  its event; process stock/payment success and failure; process refund once.
-- **Payment:** create checkout session; reject invalid amount/currency; ignore duplicate order events; handle
-  paid/unpaid events idempotently; refund eligible payments and reject ineligible ones.
-- **Notification:** render confirmation/cancellation templates; build the expected recipient, subject, and content.
+- `*Test` is a unit or slice test, with no Docker and no real infrastructure.
+- `*IT` is an integration test that uses Testcontainers or a real DB. It runs under Maven Failsafe.
 
-### 2. Web/controller tests — HTTP behavior
+4. **Test behavior, not plumbing.** Skip tests for getters, DTOs, config classes, and simple mappers.
 
-Use MockMvc with service dependencies mocked. Check request/response behavior without starting databases or external
-services.
+## Folder structure (using payment as the template)
 
-- **User:** register, invalid email, duplicate email, get/update user, missing user, get user orders.
-- **Product:** list/get/create/update/delete; invalid request; missing product; duplicate SKU.
-- **Order:** create order, get by ID, list by user; invalid order body and service errors.
-- **Payment:** get payment/checkout URL, refund, success/cancel routes, webhook responses.
+```
+payment-service/
+├── pom.xml
+└── src/
+    ├── main/java/org/mahedi/payment/
+    │   ├── controller/
+    │   ├── service/
+    │   ├── repository/
+    │   ├── mapper/
+    │   ├── client/            (Feign)
+    │   └── messaging/         (Rabbit listeners/publishers)
+    └── test/
+        ├── java/org/mahedi/payment/
+        │   ├── service/
+        │   │   └── PaymentServiceTest.java        ← unit, Mockito
+        │   ├── controller/
+        │   │   └── PaymentControllerTest.java     ← @WebMvcTest
+        │   ├── messaging/
+        │   │   ├── OrderEventListenerTest.java    ← unit, call listener method directly
+        │   │   └── PaymentMessagingIT.java        ← Testcontainers RabbitMQ (one only)
+        │   ├── repository/
+        │   │   └── PaymentRepositoryIT.java       ← @DataJpaTest + Testcontainers Postgres
+        │   └── support/
+        │       ├── PaymentTestData.java           ← builders/factories for test objects
+        │       └── AbstractIntegrationTest.java   ← shared container config
+        └── resources/
+            ├── application-test.yml
+            └── fixtures/                          ← sample JSON payloads (webhooks, events)
+```
 
-### 3. Persistence integration tests — repository and database behavior
+Every other service follows the same pattern: `user-service`, `product-service`, `order-service`, and
+`notification-service` each get the same `service/`, `controller/`, `repository/`, `messaging/`, and `support/` folders,
+but only the ones they need.
 
-Test repositories and service/database wiring with H2 for speed, or Testcontainers PostgreSQL when you need confidence
-against your production database.
+An optional root-level `e2e/` folder or Maven module can hold one or two full-flow tests. The folder can contain a
+`docker-compose.yml` and a script that runs the happy path.
 
-- Verify entities save and load correctly, relationships work, and database uniqueness constraints prevent duplicate
-  emails/SKUs/order payments.
-- Verify order items and shipping addresses persist with their order.
-- Verify payment lookups by order ID and Stripe session ID.
+## What to build (showcase scope)
 
-### 4. Security tests
+Skip the exhaustive list you were given. Aim for about 20–25 test classes total, concentrated where the interesting
+logic is.
 
-Test authentication and authorization separately from business logic.
+| Service                    | Keep                                                                                                                                                                                    | Skip                                                      |
+|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------|
+| **Order** (most important) | `OrderServiceTest` (totals, stock failure, pending save + event publish, payment success/failure); `OrderControllerTest` (create, invalid body); `PaymentResultListenerTest`            | Mapper tests, list endpoints                              |
+| **Payment**                | `PaymentServiceTest` (checkout, invalid amount, duplicate event idempotency, refund rules); `OrderEventListenerTest`; `PaymentControllerTest` (webhook + refund); `PaymentRepositoryIT` | Success/cancel redirect routes                            |
+| **Product**                | `ProductServiceTest` (reserve stock, insufficient stock leaves inventory unchanged, release stock, duplicate SKU)                                                                       | Full CRUD controller tests; one controller test is enough |
+| **User**                   | `UserServiceTest` (duplicate email, password encoding); `SecurityTest` (valid/missing/invalid JWT, own profile vs another user's profile, the `@PostAuthorize` principal check)         | Update/find variations                                    |
+| **Notification**           | `NotificationServiceTest` (template rendering, recipient/subject); listener test                                                                                                        | Provider-failure edge cases                               |
+| **Cross-service**          | 1 RabbitMQ IT, 1 repository IT with Testcontainers, 1 E2E happy path (optional)                                                                                                         | Everything else                                           |
 
-- Login succeeds and fails for incorrect credentials.
-- JWT is issued and accepted; missing or invalid JWT is rejected.
-- A user can access their own profile but not another user’s profile.
-- Include a test confirming the principal format matches the `@PostAuthorize` expression.
+The tests worth showing in an interview are idempotent event handling, stock rollback on payment failure, and
+authorization. They show that you understand distributed-system pitfalls, which matters more than line coverage.
 
-### 5. Messaging and external-service tests
+## How each test type is written
 
-Mock these dependencies in unit tests; use Testcontainers only for a smaller set of real integration tests.
+**Unit tests** use plain JUnit 5 and Mockito, with no Spring context:
 
-- **RabbitMQ:** event serialization/deserialization, routing, listener behavior, duplicate delivery/idempotency, and
-  invalid message handling.
-- **Feign clients:** request mapping and error/fallback behavior.
-- **Stripe:** checkout success/failure, webhook handling, refund behavior. Don’t call Stripe’s real API in ordinary
-  tests.
-- **Resend/email:** verify the email request and provider-failure handling without sending real email.
+```java
 
-### 6. End-to-end tests — a few important workflows
+@ExtendWith(MockitoExtension.class)
+class PaymentServiceTest {
+    @Mock
+    PaymentRepository repository;
+    @Mock
+    StripeGateway stripe;
+    @InjectMocks
+    PaymentService service;
 
-Run services and infrastructure together, ideally in a dedicated CI profile:
+    @Test
+    void handleOrderCreated_duplicateEvent_isIgnored() { ...}
+}
+```
 
-- Register → create order → reserve stock → pay → order confirmed.
-- Payment failure → order fails → stock is released.
-- Refund → payment refunded → order updated and stock handled as intended.
+**Controller tests** use `@WebMvcTest(PaymentController.class)` with `MockMvc`. Mock the service with `@MockitoBean` (
+Spring Boot 3.4+) or `@MockBean` (older versions).
 
-**Suggested order:** start with unit tests for User, Product, Order, and Payment; add controller and security tests
-next; then persistence/messaging tests; finish with only a few end-to-end workflows. Test behaviors your code actually
-implements, and treat missing features—such as refund/dispute notifications—as future tests once those flows exist.
+**Messaging**: test listeners as ordinary methods with mocked collaborators. Keep one real RabbitMQ test using
+`RabbitMQContainer` that publishes an event and asserts the listener's effect.
+
+**Feign clients**: mock them in unit tests. Don't write separate Feign tests unless you add WireMock, which is optional.
+
+**Mappers**: if you use MapStruct, skip dedicated tests, because service tests already exercise them.
+
+**Test data**: put object builders in `support/` (e.g., `OrderTestData.anOrder()`) so tests stay short and readable.
+
+## Maven setup
+
+Run fast and slow tests separately in each service's `pom.xml`:
+
+```xml
+
+<build>
+    <plugins>
+        <plugin>
+            <artifactId>maven-surefire-plugin</artifactId> <!-- runs *Test -->
+        </plugin>
+        <plugin>
+            <artifactId>maven-failsafe-plugin</artifactId> <!-- runs *IT -->
+            <executions>
+                <execution>
+                    <goals>
+                        <goal>integration-test</goal>
+                        <goal>verify</goal>
+                    </goals>
+                </execution>
+            </executions>
+        </plugin>
+    </plugins>
+</build>
+```
+
+- `mvn test` runs only fast tests.
+- `mvn verify` runs everything, including the `*IT` tests that need Docker.
+
+Dependencies: `spring-boot-starter-test`, `spring-security-test` (user service), and for ITs `testcontainers`,
+`postgresql`/`rabbitmq` modules, and `spring-boot-testcontainers`.
+
+## Conventions
+
+- **Naming**: `methodName_condition_expectedResult`, or `shouldRejectDuplicateEmail`. Pick one and stay consistent.
+- **Structure**: Arrange / Act / Assert (or Given / When / Then) with a blank line between sections.
+- **One behavior per test.**
+- **Never call real Stripe or real email providers.**
+
+## Showcase extras
+
+- Add a **"Testing Strategy"** section to your README with a short table of the test types above and the commands
+  `mvn test` / `mvn verify`.
+- Add a **GitHub Actions** workflow that runs `mvn verify` per service. A green CI badge looks good to interviewers.
+- Add **JaCoCo** only if you want a coverage badge. Don't chase a number.
+
+## Suggested build order
+
+1. `OrderServiceTest` and `PaymentServiceTest`
+2. `ProductServiceTest` (stock rules)
+3. Controller tests for order and payment
+4. User `SecurityTest`
+5. `PaymentRepositoryIT`
+6. One RabbitMQ IT
+7. README and CI
+
+If you want, I can write one complete example (for instance `PaymentServiceTest` with the idempotency case) so you can
+copy the style across the other services.
+
+////////////////////////
+
+You do need a suffix, but it's short: `Test` for fast tests and `IT` for integration tests. The suffix isn't just a
+label, because Maven uses it to decide which plugin runs the file.
+
+| Suffix                | Picked up by | Runs with    |
+|-----------------------|--------------|--------------|
+| `PaymentServiceTest`  | Surefire     | `mvn test`   |
+| `PaymentRepositoryIT` | Failsafe     | `mvn verify` |
+
+Without the `IT` suffix, a Testcontainers test would run in `mvn test` and fail on any machine without Docker.
+
+**Avoid `IntegrationTest` as a suffix.** A name like `PaymentIntegrationTest` ends in `Test`, so Surefire picks it up as
+a fast test. If you prefer that wording, use `PaymentIT` or `PaymentRepositoryIT` instead.
+
+**You don't need a separate `unit/` or `integration/` folder.** The package already tells readers what's being tested (
+`service/`, `controller/`, `repository/`, `messaging/`), and the suffix tells them how. A structure like
+`test/unit/service/...` and `test/integration/...` duplicates the main package tree and makes tests harder to find.
+
+**Naming:**
+
+- `PaymentServiceTest` is a unit test with Mockito.
+- `PaymentControllerTest` is a `@WebMvcTest` slice test. It's still fast, so it keeps the `Test` suffix.
+- `PaymentRepositoryIT` is a database test with Testcontainers.
+- `PaymentMessagingIT` is a RabbitMQ test with Testcontainers.
