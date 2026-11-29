@@ -3,6 +3,7 @@ package org.mahedi.order.controller;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.mahedi.order.dto.CustomerIdentity;
 import org.mahedi.order.dto.OrderCreateDto;
 import org.mahedi.order.dto.OrderResponseDto;
 import org.mahedi.order.service.JwtClaimsService;
@@ -26,8 +27,8 @@ public class OrderController {
     public ResponseEntity<OrderResponseDto> createOrder(
             @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
             @Valid @RequestBody OrderCreateDto orderCreateDto) {
-        var customerIdentity = jwtClaimsService.extract(authorization);
-        OrderResponseDto orderResponseDto = orderService.createOrder(orderCreateDto,customerIdentity);
+        CustomerIdentity customerIdentity = jwtClaimsService.extract(authorization);
+        OrderResponseDto orderResponseDto = orderService.createOrder(orderCreateDto, customerIdentity);
         return ResponseEntity.ok(orderResponseDto);
     }
 
