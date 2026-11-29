@@ -4,19 +4,22 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.mahedi.order.client.ProductServiceClient;
 import org.mahedi.order.config.RabbitMQConfig;
-import org.mahedi.order.dto.*;
+import org.mahedi.order.dto.CustomerIdentity;
+import org.mahedi.order.dto.OrderCreateDto;
+import org.mahedi.order.dto.OrderResponseDto;
+import org.mahedi.order.dto.ProductResponse;
 import org.mahedi.order.entity.Order;
 import org.mahedi.order.entity.OrderItem;
 import org.mahedi.order.entity.ShippingAddress;
 import org.mahedi.order.enums.OrderStatus;
 import org.mahedi.order.event.NotificationEvents;
 import org.mahedi.order.event.OrderEvents.OrderCreatedEvent;
-import org.mahedi.order.event.OrderEvents.StockAdjustmentEvent;
 import org.mahedi.order.event.OrderEvents.OrderItemEvent;
+import org.mahedi.order.event.OrderEvents.StockAdjustmentEvent;
 import org.mahedi.order.event.PaymentEvents.PaymentRequestedEvent;
 import org.mahedi.order.mapper.OrderMapper;
-import org.mahedi.order.repository.OrderRepository;
 import org.mahedi.order.messaging.publisher.OrderEventPublisher;
+import org.mahedi.order.repository.OrderRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,7 +74,7 @@ public class OrderServiceImpl implements OrderService {
         Order savedOrder = orderRepository.save(orderEntity);
 
         // Sending order created event to Order exchange
-                List<OrderItemEvent> items = savedOrder.getOrderItems()
+        List<OrderItemEvent> items = savedOrder.getOrderItems()
                 .stream()
                 .map(item -> new OrderItemEvent(
                         item.getProductId(),
@@ -81,7 +84,7 @@ public class OrderServiceImpl implements OrderService {
 
         log.info("Order created: {}", savedOrder.getId());
 
-        OrderCreatedEvent orderCreatedEvent = new OrderCreatedEvent( savedOrder.getId(), items );
+        OrderCreatedEvent orderCreatedEvent = new OrderCreatedEvent(savedOrder.getId(), items);
 
         orderEventPublisher.publish(RabbitMQConfig.ORDER_CREATED_ROUTING_KEY, orderCreatedEvent);
 
@@ -89,17 +92,17 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    @Transactional( readOnly = true )
+    @Transactional(readOnly = true)
     public OrderResponseDto getOrderById(UUID id) {
         Order order = orderRepository.findById(id).orElseThrow();
         return orderMapper.toResponseDto(order);
     }
 
     @Override
-    @Transactional( readOnly = true )
+    @Transactional(readOnly = true)
     public List<OrderResponseDto> getOrderByUserId(Long userId) {
-       List<Order> orders = orderRepository.getOrdersByUserId(userId);
-       return orders.stream().map(orderMapper::toResponseDto).toList();
+        List<Order> orders = orderRepository.getOrdersByUserId(userId);
+        return orders.stream().map(orderMapper::toResponseDto).toList();
     }
 
     @Transactional
