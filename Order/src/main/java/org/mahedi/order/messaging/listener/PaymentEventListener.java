@@ -24,7 +24,7 @@ public class PaymentEventListener {
     private final OrderService orderService;
 
     @RabbitListener(queues = RabbitMQConfig.PAYMENT_EVENTS_QUEUE)
-    public void handlePaymentEvent( @Header(AmqpHeaders.RECEIVED_ROUTING_KEY) String routingKey, Message message) {
+    public void handlePaymentEvent(@Header(AmqpHeaders.RECEIVED_ROUTING_KEY) String routingKey, Message message) {
 
         /*
            message datatype is byte[], which contains JSON representation of the event.
@@ -33,22 +33,18 @@ public class PaymentEventListener {
         Map<String, Object> event;
         byte[] body = message.getBody(); // this byte array contains the JSON representation of the event
         try {
-            event = objectMapper.readValue(body, new TypeReference<>() {});
+            event = objectMapper.readValue(body, new TypeReference<>() {
+            });
         } catch (Exception ex) {
             throw new IllegalArgumentException("Invalid payment event payload", ex);
         }
 
         switch (routingKey) {
-            case RabbitMQConfig.PAYMENT_SESSION_CREATED_ROUTING_KEY ->
-                    handleSessionCreated(event);
-            case RabbitMQConfig.PAYMENT_SUCCEEDED_ROUTING_KEY ->
-                    handlePaymentSucceeded(event);
-            case RabbitMQConfig.PAYMENT_FAILED_ROUTING_KEY ->
-                    handlePaymentFailed(event);
-            case RabbitMQConfig.PAYMENT_REFUNDED_ROUTING_KEY ->
-                    handlePaymentRefunded(event);
-            default ->
-                    throw new IllegalArgumentException("Unknown payment routing key: " + routingKey);
+            case RabbitMQConfig.PAYMENT_SESSION_CREATED_ROUTING_KEY -> handleSessionCreated(event);
+            case RabbitMQConfig.PAYMENT_SUCCEEDED_ROUTING_KEY -> handlePaymentSucceeded(event);
+            case RabbitMQConfig.PAYMENT_FAILED_ROUTING_KEY -> handlePaymentFailed(event);
+            case RabbitMQConfig.PAYMENT_REFUNDED_ROUTING_KEY -> handlePaymentRefunded(event);
+            default -> throw new IllegalArgumentException("Unknown payment routing key: " + routingKey);
         }
     }
 
@@ -73,7 +69,7 @@ public class PaymentEventListener {
 
     private void handlePaymentRefunded(Map<String, Object> payload) {
         log.info("RECEIVED EVENT {}", payload);
-        UUID orderId= extractOrderId(payload);
+        UUID orderId = extractOrderId(payload);
         orderService.processPaymentRefunded(orderId);
     }
 
