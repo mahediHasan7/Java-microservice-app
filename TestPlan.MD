@@ -1,3 +1,19 @@
+# Various test types in Spring Boot
+
+`@ExtendWith(MockitoExtension.class)`  
+Pure unit test, no Spring context. Use when mocking dependencies with @Mock and testing a single service/class.
+
+`@WebMvcTest(OrderController.class)`  
+Controller slice test. Loads only MVC components (controller, validation, Jackson, security). Use to test endpoints with
+MockMvc.
+
+`@DataJpaTest`  
+Repository test. Loads JPA, entities, repositories, embedded/test DB. Use to test queries and persistence.
+
+`@SpringBootTest`  
+Full integration test. Loads the entire Spring application (controller + service + repo + security + messaging). Use
+when testing multiple layers working together.
+
 # Test organization for a Spring Boot microservices showcase
 
 ## Core rules
