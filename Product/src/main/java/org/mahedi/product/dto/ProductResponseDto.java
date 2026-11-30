@@ -14,7 +14,7 @@ public class ProductResponseDto {
     private String name;
     private String sku;
     private Integer stock;
-    private Double price;
+    private Long price;
     private String imageUrl;
     private String description;
 }
