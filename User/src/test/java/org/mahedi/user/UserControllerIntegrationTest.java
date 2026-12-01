@@ -76,7 +76,7 @@ public class UserControllerIntegrationTest {
                 .andExpect(jsonPath("$.password").doesNotExist());  // Password should NOT be in response
         // Verify Database
         assertThat(userRepository.count()).isEqualTo(1);
-        User savedUser = userRepository.findAll().get(0);
+        User savedUser = userRepository.findAll().getFirst();
         assertThat(savedUser.getFirstName()).isEqualTo("John");
         assertThat(savedUser.getLastName()).isEqualTo("Doe");
         assertThat(savedUser.getEmail()).isEqualTo("john@gmail.com");
