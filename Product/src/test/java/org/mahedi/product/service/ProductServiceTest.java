@@ -16,7 +16,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -28,7 +27,6 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-@Transactional
 public class ProductServiceTest {
 
     @Mock
@@ -91,7 +89,7 @@ public class ProductServiceTest {
 
     @Test
     void createProduct_whenSkuDoesNotExist_thenReturnCreatedProduct() {
-        ProductCreateDto createDto = productCreateDto();
+        ProductCreateDto createDto = productCreateDto("SKU004");
         Product product = new Product();
         ProductResponseDto responseDto = new ProductResponseDto();
 
@@ -109,7 +107,7 @@ public class ProductServiceTest {
 
     @Test
     void createProduct_whenSkuExists_thenThrowException() {
-        ProductCreateDto createDto = productCreateDto();
+        ProductCreateDto createDto = productCreateDto("SKU004");
         when(productRepository.existsBySku(createDto.getSku())).thenReturn(true);
 
         assertThatThrownBy(() -> productService.createProduct(createDto))
@@ -118,6 +116,29 @@ public class ProductServiceTest {
 
         verifyNoInteractions(productMapper); // verify that mapper is not called when sku already exists
         verify(productRepository, never()).save(any()); // verify that save is not called when sku already exists
+    }
+
+
+    @Test
+    void updateProduct_whenProductExistsAndSkuIsUnique_thenReturnUpdatedProduct() {
+        // The mapper is mocked, so building an "updatedProduct" and a response
+        // from updateDto and then asserting they match only proved the mock returns what we told it to.
+        Product existing = product("SKU001", 100);
+        ProductCreateDto updateDto = productCreateDto("SKU_UPDATED");
+        ProductResponseDto responseDto = new ProductResponseDto();
+
+        when(productRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+        when(productRepository.existsBySku("SKU_UPDATED")).thenReturn(false);
+        // returned same product, because the mapper is mocked, so we don't care about the actual updated product
+        when(productRepository.save(existing)).thenReturn(existing);
+        when(productMapper.toProductResponseDto(existing)).thenReturn(responseDto);
+
+        ProductResponseDto result = productService.updateProduct(existing.getId(), updateDto);
+
+        // the result should be same as the mocked responseDto, because the mapper is mocked to return it
+        assertThat(result).isSameAs(responseDto);
+        // updateProductEntity returns void, so a stub cannot prove it was called.
+        verify(productMapper).updateProductEntity(existing, updateDto);
     }
 
     @Test
@@ -223,10 +244,21 @@ public class ProductServiceTest {
         return List.of(product1, product2, product3);
     }
 
-    private @NonNull ProductCreateDto productCreateDto() {
+    private Product product(String sku, int stock) {
+        return Product.builder()
+                .id(UUID.randomUUID())
+                .name("Product " + sku)
+                .sku(sku)
+                .price(1000L)
+                .stock(stock)
+                .build();
+    }
+
+    // CHANGED: takes the sku as a parameter so each test states the SKU it cares about.
+    private ProductCreateDto productCreateDto(String sku) {
         ProductCreateDto createDto = new ProductCreateDto();
         createDto.setName("New Product");
-        createDto.setSku("SKU004");
+        createDto.setSku(sku);
         createDto.setPrice(4000L);
         createDto.setStock(400);
         return createDto;
