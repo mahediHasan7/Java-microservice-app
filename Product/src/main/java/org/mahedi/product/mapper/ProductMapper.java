@@ -35,11 +35,11 @@ public class ProductMapper {
 
     // update existing product entity with new values from ProductCreateDto
     public void updateProductEntity(Product existingProduct, ProductCreateDto updatedProduct) {
-        existingProduct.setName(updatedProduct.getName());
-        existingProduct.setSku(updatedProduct.getSku());
-        existingProduct.setPrice(updatedProduct.getPrice());
-        existingProduct.setStock(updatedProduct.getStock());
-        existingProduct.setDescription(updatedProduct.getDescription());
-        existingProduct.setImageUrl(updatedProduct.getImageUrl());
+        existingProduct.setName(updatedProduct.getName() != null ? updatedProduct.getName() : existingProduct.getName());
+        existingProduct.setSku(updatedProduct.getSku() != null ? updatedProduct.getSku() : existingProduct.getSku());
+        existingProduct.setPrice(updatedProduct.getPrice() != null ? updatedProduct.getPrice() : existingProduct.getPrice());
+        existingProduct.setStock(updatedProduct.getStock() != null ? updatedProduct.getStock() : existingProduct.getStock());
+        existingProduct.setDescription(updatedProduct.getDescription() != null ? updatedProduct.getDescription() : existingProduct.getDescription());
+        existingProduct.setImageUrl(updatedProduct.getImageUrl() != null ? updatedProduct.getImageUrl() : existingProduct.getImageUrl());
     }
 }

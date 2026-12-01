@@ -56,13 +56,13 @@ public class ProductServiceImpl implements ProductService {
     }
 
     @Override
-    public ProductResponseDto updateProduct(UUID productId, ProductCreateDto product) {
+    public ProductResponseDto updateProduct(UUID productId, ProductCreateDto updateDto) {
         Product existingProduct = productRepository.findById(productId).orElseThrow(() -> new RuntimeException("Product with ID " + productId + " not found."));
-        // check if the sku is being updated to a value that already exists for another product
-        if (!existingProduct.getSku().equals(product.getSku()) && productRepository.existsBySku(product.getSku())) {
-            throw new RuntimeException("Product with SKU " + product.getSku() + " already exists.");
+        // check if the sku is new and if it already exists in the database, if so send a custom exception
+        if (!existingProduct.getSku().equals(updateDto.getSku()) && productRepository.existsBySku(updateDto.getSku())) {
+            throw new RuntimeException("Product with SKU " + updateDto.getSku() + " already exists.");
         }
-        productMapper.updateProductEntity(existingProduct, product);
+        productMapper.updateProductEntity(existingProduct, updateDto);
         Product updatedProduct = productRepository.save(existingProduct);
         return productMapper.toProductResponseDto(updatedProduct);
     }
