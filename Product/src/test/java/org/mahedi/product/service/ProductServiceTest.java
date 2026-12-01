@@ -1,5 +1,6 @@
 package org.mahedi.product.service;
 
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mahedi.product.config.RabbitMQConfig;
@@ -197,7 +198,7 @@ public class ProductServiceTest {
         verify(productRepository, never()).save(any()); // verify that save is not called when product is not found
     }
 
-    private List<Product> productList() {
+    private @NonNull List<Product> productList() {
         Product product1 = new Product();
         product1.setId(java.util.UUID.randomUUID());
         product1.setName("Product 1");
@@ -222,7 +223,7 @@ public class ProductServiceTest {
         return List.of(product1, product2, product3);
     }
 
-    private ProductCreateDto productCreateDto() {
+    private @NonNull ProductCreateDto productCreateDto() {
         ProductCreateDto createDto = new ProductCreateDto();
         createDto.setName("New Product");
         createDto.setSku("SKU004");
