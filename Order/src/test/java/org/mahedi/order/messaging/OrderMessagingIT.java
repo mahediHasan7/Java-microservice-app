@@ -46,12 +46,15 @@ class OrderMessagingIT {
     @Container
     @ServiceConnection
     static RabbitMQContainer rabbit = new RabbitMQContainer("rabbitmq:3.13-management-alpine");
+
     @Autowired
     RabbitTemplate rabbitTemplate;
+
     @MockitoBean
     OrderService orderService;
-    @MockitoSpyBean
+
     // real methods run compare to @MockBean, which does not run real methods. And also we can use verify() to check if the real methods are called or not. This is useful for testing the listener methods.
+    @MockitoSpyBean
     private PaymentEventListener paymentEventListener;
 
     @Test
