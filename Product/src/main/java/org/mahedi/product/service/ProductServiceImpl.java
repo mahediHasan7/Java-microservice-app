@@ -92,7 +92,7 @@ public class ProductServiceImpl implements ProductService {
                         RabbitMQConfig.STOCK_RESULT_ROUTING_KEY,
                         new StockResultEvent(orderId, false));
 
-                throw new RuntimeException("Product: " + product.getName() + " has insufficient stock. " + "Available: " + product.getStock() + ". " + "Requested: " + item.quantity() + ". " + "id: " + product.getId());
+                return;
             }
 
         }
