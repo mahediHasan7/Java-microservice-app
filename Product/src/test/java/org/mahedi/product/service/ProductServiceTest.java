@@ -162,7 +162,7 @@ public class ProductServiceTest {
     }
 
     @Test
-    void reserveStock_whenStockIsInsufficient_thenThrowExceptionAndPublishEvent() {
+    void reserveStock_whenStockIsInsufficient_thenPublishEventWithSuccessFalse() {
         Product product = productList().getFirst();
         Integer originalStock = product.getStock();
         UUID orderId = UUID.randomUUID();
@@ -172,9 +172,7 @@ public class ProductServiceTest {
 
         when(productRepository.findById(product.getId())).thenReturn(Optional.of(product));
 
-        assertThatThrownBy(() -> productService.reserveStock(orderId, items))
-                .isInstanceOf(RuntimeException.class)
-                .hasMessageContaining("insufficient stock");
+        productService.reserveStock(orderId, items);
 
         assertThat(product.getStock()).isEqualTo(originalStock); // stock should not be reduced
         verify(productRepository, never()).save(any()); // verify that save is not called when stock is insufficient
