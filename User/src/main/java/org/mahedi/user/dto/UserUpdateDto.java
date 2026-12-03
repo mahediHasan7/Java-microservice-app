@@ -20,6 +20,5 @@ public class UserUpdateDto {
     @Email
     private String email;
 
-    @NotNull(message = "Password cannot be null")
     private String password;
 }
