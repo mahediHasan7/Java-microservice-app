@@ -29,7 +29,6 @@ class OrderRepositoryIT {
 
     @Container
     @ServiceConnection
-    // use the application.properties database connection for the container, so Spring Boot can connect to it
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired
