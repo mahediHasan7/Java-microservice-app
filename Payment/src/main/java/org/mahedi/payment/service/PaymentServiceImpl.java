@@ -8,17 +8,13 @@ import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.mahedi.payment.config.RabbitMQConfig;
 import org.mahedi.payment.dto.PaymentResponse;
 import org.mahedi.payment.entity.Payment;
 import org.mahedi.payment.enums.PaymentStatus;
-import org.mahedi.payment.event.PaymentEvents.PaymentRequestedEvent;
-import org.mahedi.payment.event.PaymentEvents.PaymentFailedEvent;
-import org.mahedi.payment.event.PaymentEvents.PaymentRefundedEvent;
-import org.mahedi.payment.event.PaymentEvents.PaymentSessionCreatedEvent;
-import org.mahedi.payment.event.PaymentEvents.PaymentSucceededEvent;
+import org.mahedi.payment.event.PaymentEvents.*;
 import org.mahedi.payment.exception.PaymentFailedException;
 import org.mahedi.payment.messaging.publisher.PaymentEventPublisher;
-import org.mahedi.payment.config.RabbitMQConfig;
 import org.mahedi.payment.repository.PaymentRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -60,21 +56,21 @@ public class PaymentServiceImpl implements PaymentService {
 
 
     /**
-        The initiatePayment is called when an order. created event is received.
-        The method first checks whether a payment already exists for the order (idempotency).
-        If the order data is invalid, a PaymentFailedEvent may be published to RabbitMQ.
-        Otherwise, it creates a Stripe Checkout Session, saves the Stripe session ID,
-        checkout URL, and CREATED status in the database, and may publish a
-        PaymentSessionCreatedEvent so the order service can access the checkout URL.
-
-        Transactional ensures that the database operations are atomic, meaning that either all operations succeed or none do.
+     * The initiatePayment is called when an order. created event is received.
+     * The method first checks whether a payment already exists for the order (idempotency).
+     * If the order data is invalid, a PaymentFailedEvent may be published to RabbitMQ.
+     * Otherwise, it creates a Stripe Checkout Session, saves the Stripe session ID,
+     * checkout URL, and CREATED status in the database, and may publish a
+     * PaymentSessionCreatedEvent so the order service can access the checkout URL.
+     * <p>
+     * Transactional ensures that the database operations are atomic, meaning that either all operations succeed or none do.
      */
     @Override
     @Transactional
     public void initiatePayment(PaymentRequestedEvent evt) {
         UUID orderId = evt.orderId();
 
-        // RabbitMQ delivers at-least-once, so the consumer must be idempotent.
+        // If Payment request event is received multiple times for the same order, we ignore duplicates to ensure idempotency.
         if (repository.existsByOrderId(orderId)) {
             log.info("Payment already exists for order {}, ignoring duplicate event", orderId);
             return;
@@ -156,12 +152,12 @@ public class PaymentServiceImpl implements PaymentService {
 
 
     /**
-     The syncWithStripe method asks Stripe directly for the current state of a Checkout Session
-     and applies it locally by reusing handlePaid / handleUnpaid.
-     It is called from the success redirect and from the reconciliation job, so a payment is
-     still confirmed when the webhook (Stripe CLI locally) never arrives.
-     The status always comes from Stripe's API, never from the browser, and both handlers are
-     idempotent, so calling this together with a real webhook is safe.
+     * The syncWithStripe method asks Stripe directly for the current state of a Checkout Session
+     * and applies it locally by reusing handlePaid / handleUnpaid.
+     * It is called from the success redirect and from the reconciliation job, so a payment is
+     * still confirmed when the webhook (Stripe CLI locally) never arrives.
+     * The status always comes from Stripe's API, never from the browser, and both handlers are
+     * idempotent, so calling this together with a real webhook is safe.
      */
     @Override
     @Transactional
@@ -177,10 +173,10 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     /**
-        The handlePaid method is called when Stripe sends a webhook indicating that a payment has been successfully completed.
-        It retrieves the corresponding Payment entity from the database using the Stripe session ID.
-        If the payment is found and its status is not already SUCCEEDED or REFUNDED, it updates the status to SUCCEEDED,
-        saves the payment, and publishes a PaymentSucceededEvent to RabbitMQ.
+     * The handlePaid method is called when Stripe sends a webhook indicating that a payment has been successfully completed.
+     * It retrieves the corresponding Payment entity from the database using the Stripe session ID.
+     * If the payment is found and its status is not already SUCCEEDED or REFUNDED, it updates the status to SUCCEEDED,
+     * saves the payment, and publishes a PaymentSucceededEvent to RabbitMQ.
      */
     @Override
     @Transactional
@@ -205,10 +201,10 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     /**
-        The handleUnpaid method is called when Stripe sends a webhook indicating that a payment has failed or expired.
-        It retrieves the corresponding Payment entity from the database using the Stripe session ID.
-        If the payment is found and its status is still CREATED, it updates the status to EXPIRED,
-        saves the payment, and publishes a PaymentFailedEvent to RabbitMQ.
+     * The handleUnpaid method is called when Stripe sends a webhook indicating that a payment has failed or expired.
+     * It retrieves the corresponding Payment entity from the database using the Stripe session ID.
+     * If the payment is found and its status is still CREATED, it updates the status to EXPIRED,
+     * saves the payment, and publishes a PaymentFailedEvent to RabbitMQ.
      */
     @Override
     @Transactional
@@ -234,10 +230,10 @@ public class PaymentServiceImpl implements PaymentService {
 
 
     /**
-        The refund method is called to initiate a refund for a payment associated with a specific order ID.
-        It retrieves the corresponding Payment entity from the database. If the payment is not found or is not in a state that allows refunds,
-        it throws a PaymentFailedException. If the payment is eligible for a refund, it calls the Stripe API to create a refund,
-        updates the payment status to REFUNDED, saves the payment, and publishes a PaymentRefundedEvent to RabbitMQ.
+     * The refund method is called to initiate a refund for a payment associated with a specific order ID.
+     * It retrieves the corresponding Payment entity from the database. If the payment is not found or is not in a state that allows refunds,
+     * it throws a PaymentFailedException. If the payment is eligible for a refund, it calls the Stripe API to create a refund,
+     * updates the payment status to REFUNDED, saves the payment, and publishes a PaymentRefundedEvent to RabbitMQ.
      */
     @Override
     @Transactional
