@@ -3,7 +3,6 @@ package org.mahedi.payment.controller;
 import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.exception.StripeException;
-import com.stripe.model.Charge;
 import com.stripe.model.Event;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.StripeObject;
@@ -54,22 +53,22 @@ public class PaymentController {
     }
 
     /**
-     The webhook method is called when Stripe sends a webhook event to the /payments/webhook endpoint.
-     It verifies the signature of the incoming request using the Stripe webhook secret.
-     Depending on the event type, it calls the appropriate method in the PaymentService to handle paid or unpaid events.
-     for example, if the event type is "checkout.session.completed" or "checkout.session.async_payment_succeeded", it calls handlePaid.
-     If the event type is "checkout.session.expired" or "checkout.session.async_payment_failed", it calls handleUnpaid.
-     If the signature verification fails, it returns a 400 response with an "invalid signature" message.
-
-     Note: for local testing, we have to set up a Stripe CLI tunnel to forward webhook events to our local server.
-     command for Windows PowerShell: stripe listen --all-snapshot --forward-to localhost:8082/payments/webhook
-     It will return a webhook secret that we need to set in the application.properties file as stripe.webhook-secret.
-
-     The flow, Stripe --> Stripe CLI --> localhost:8082/payments/webhook -->
-     PaymentService.handlePaid() or PaymentService.handleUnpaid() --> PaymentRepository.save() --> RabbitMQ event published
-
-     If the CLI is not running, the success redirect and PaymentReconciliationJob still confirm the payment
-     through PaymentService.syncWithStripe().
+     * The webhook method is called when Stripe sends a webhook event to the /payments/webhook endpoint.
+     * It verifies the signature of the incoming request using the Stripe webhook secret.
+     * Depending on the event type, it calls the appropriate method in the PaymentService to handle paid or unpaid events.
+     * for example, if the event type is "checkout.session.completed" or "checkout.session.async_payment_succeeded", it calls handlePaid.
+     * If the event type is "checkout.session.expired" or "checkout.session.async_payment_failed", it calls handleUnpaid.
+     * If the signature verification fails, it returns a 400 response with an "invalid signature" message.
+     * <p>
+     * Note: for local testing, we have to set up a Stripe CLI tunnel to forward webhook events to our local server.
+     * command for Windows PowerShell: stripe listen --all-snapshot --forward-to localhost:8082/payments/webhook
+     * It will return a webhook secret that we need to set in the application.properties file as stripe.webhook-secret.
+     * <p>
+     * The flow, Stripe --> Stripe CLI --> localhost:8082/payments/webhook -->
+     * PaymentService.handlePaid() or PaymentService.handleUnpaid() --> PaymentRepository.save() --> RabbitMQ event published
+     * <p>
+     * If the CLI is not running, the success redirect and PaymentReconciliationJob still confirm the payment
+     * through PaymentService.syncWithStripe().
      */
     @PostMapping("/webhook")
     public ResponseEntity<String> webhook(
@@ -92,6 +91,8 @@ public class PaymentController {
                 Session session = extractSession(event);
                 if ("paid".equals(session.getPaymentStatus())) {
                     service.handlePaid(session.getId(), session.getPaymentIntent());
+                } else {
+                    log.warn("Stripe session {} is not paid, status: {}", session.getId(), session.getPaymentStatus());
                 }
             }
             case "checkout.session.expired", "checkout.session.async_payment_failed" ->
