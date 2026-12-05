@@ -100,7 +100,7 @@ class PaymentFlowIT {
 
         // One test-only queue that receives EVERY event this service publishes (payment.#),
         // so each test can assert exactly which events were sent, in order.
-        Queue queue = new Queue(PAYMENT_EVENTS_QUEUE, false, false, true);
+        Queue queue = new Queue(PAYMENT_EVENTS_QUEUE, false, false, false);
         amqpAdmin.declareQueue(queue);
         amqpAdmin.declareBinding(BindingBuilder.bind(queue)
                 .to(new TopicExchange(RabbitMQConfig.PAYMENT_EXCHANGE, true, false))
@@ -120,7 +120,7 @@ class PaymentFlowIT {
                 .thenReturn(stripeSession("cs_test_A", "https://checkout.stripe.test/cs_test_A"));
 
         // mimic the order service published this event which automatically payment service will listen and create a Stripe session, save the payment, and publish a session created event
-        sendPaymentRequested(orderId, 2000L);
+        publishPaymentRequestEvent(orderId, 2000L);
 
 
         // Now since the payment service listened to the payment.requested event, it should have created a Stripe session, saved the payment in the database, and published a payment.session.created event to RabbitMQ. we need to verify that.
@@ -145,12 +145,13 @@ class PaymentFlowIT {
     }
 
     /**
-     * RabbitMQ delivers at-least-once, so the same event can arrive twice.
-     * Technique: send A, A (duplicate), then B as a "marker". The listener handles messages one at a time,
-     * so once B's payment exists we KNOW the duplicate has already been processed. That avoids sleeping.
+     * we will send the same payment.requested event (Order A) twice, and the payment service should ignore the duplicate and not create a second Stripe session or second payment record. It should also not publish a second session.created event. This tests idempotency of the payment service.
+     * <p>
+     * Order B is a marker to know when all previous events have been processed, and also it is a unique orderId so payment session and session.created event will be created for it.
+     * <p>
      */
     @Test
-    void paymentRequested_duplicateDelivery_createsOnlyOnePaymentAndCallsStripeOnce() throws Exception {
+    void paymentRequested_sameEventPublishedTwice_createsOnlyOnePaymentAndCallsStripeOnce() throws Exception {
         UUID orderAId = UUID.randomUUID();
         UUID orderBId = UUID.randomUUID();
         when(stripeClient.checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
@@ -158,18 +159,21 @@ class PaymentFlowIT {
                         stripeSession("cs_test_B1", "https://checkout.stripe.test/cs_test_B1"),
                         stripeSession("cs_test_B2", "https://checkout.stripe.test/cs_test_B2"));
 
-        sendPaymentRequested(orderAId, 2000L);
-        sendPaymentRequested(orderAId, 2000L); // duplicate delivery of the same event
-        sendPaymentRequested(orderBId, 3000L); // marker
+        publishPaymentRequestEvent(orderAId, 2000L);
+        publishPaymentRequestEvent(orderAId, 2000L); // duplicate, should be ignored
+        publishPaymentRequestEvent(orderBId, 3000L); // marker
 
+        // Wait until Order B is processed; since it is the last message sent, all previous messages have also been processed
         await().atMost(10, SECONDS).until(() -> paymentRepository.findByOrderId(orderBId).isPresent());
 
         assertThat(paymentRepository.count()).isEqualTo(2);
+        // even though there was three payment request event received, the duplicate is ignored, so Stripe is called only twice for three requests.
         verify(stripeClient.checkout().sessions(), times(2))
-                .create(any(SessionCreateParams.class), any(RequestOptions.class)); // not 3
-        nextEvent();
-        nextEvent();
-        assertNoMoreEvents(); // the duplicate produced no third session.created event
+                .create(any(SessionCreateParams.class), any(RequestOptions.class));
+        // Duplicate payment request must not produce an additional session-created event. Hence, we should receive only two session.created events for the two unique orderIds.
+        assertThatSessionCreatedEventReceived(); // Order A - first one only
+        assertThatSessionCreatedEventReceived(); // Order B
+        assertNoMoreEvents(); // no further event expected
     }
 
     @Test
@@ -178,9 +182,9 @@ class PaymentFlowIT {
         when(stripeClient.checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
                 .thenThrow(new ApiConnectionException("stripe down"));
 
-        sendPaymentRequested(orderId, 2000L);
+        publishPaymentRequestEvent(orderId, 2000L);
 
-        Message event = nextEvent();
+        Message event = assertThatPaymentFailedReceived();
         assertThat(routingKey(event)).isEqualTo(RabbitMQConfig.PAYMENT_FAILED_ROUTING_KEY);
         assertThat(body(event)).contains(orderId.toString()).contains("stripe down");
 
@@ -195,20 +199,28 @@ class PaymentFlowIT {
     @Test
     void webhook_checkoutCompleted_marksPaymentSucceededPublishesEventAndIgnoresReplay() throws Exception {
         UUID orderId = UUID.randomUUID();
-        savePayment(orderId, PaymentStatus.CREATED, "cs_test_E", null);
-        String payload = checkoutCompletedEvent("cs_test_E", "pi_test_E");
+        String sessionId = "cs_test_E";
+        String paymentIntentId = "pi_test_E";
+        // create a payment in the database with status CREATED, so the webhook can mark it as SUCCEEDED
+        savePayment(orderId, PaymentStatus.CREATED, sessionId, null);
+        // create a payload and signature for the webhook event
+        String payload = checkoutCompletedEvent(sessionId, paymentIntentId);
+        String signatureHeader = signatureHeader(payload);
 
-        postWebhook(payload, signatureHeader(payload)).andExpect(status().isOk());
+        // send the webhook request with a valid payload and signature, and expect 200 OK
+        // postWebhook returns a ResultActions object. This object has a method 'andExpect' that allows us to assert the expected status code of the response.
+        postWebhook(payload, signatureHeader).andExpect(status().isOk());
 
-        Message event = nextEvent();
+        // Assert: the webhook should have marked the payment as SUCCEEDED and published a success event
+        Message event = assertThatPaymentSucceededEventReceived();
         assertThat(routingKey(event)).isEqualTo(RabbitMQConfig.PAYMENT_SUCCEEDED_ROUTING_KEY);
         assertThat(body(event)).contains(orderId.toString());
         Payment payment = paymentRepository.findByOrderId(orderId).orElseThrow();
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
-        assertThat(payment.getStripePaymentIntentId()).isEqualTo("pi_test_E"); // needed later for the refund
+        assertThat(payment.getStripePaymentIntentId()).isEqualTo(paymentIntentId); // needed later for the refund
 
         // Stripe may deliver the same webhook several times: answer 200, but publish nothing new
-        postWebhook(payload, signatureHeader(payload)).andExpect(status().isOk());
+        postWebhook(payload, signatureHeader).andExpect(status().isOk());
         assertNoMoreEvents();
     }
 
@@ -246,7 +258,7 @@ class PaymentFlowIT {
         assertThat(params.getValue().getPaymentIntent()).isEqualTo("pi_test_G");
         assertThat(options.getValue().getIdempotencyKey()).isEqualTo("refund-" + orderId);
 
-        Message event = nextEvent();
+        Message event = assertThatPaymentFailedReceived();
         assertThat(routingKey(event)).isEqualTo(RabbitMQConfig.PAYMENT_REFUNDED_ROUTING_KEY);
         assertThat(body(event)).contains(orderId.toString());
         assertThat(paymentRepository.findByOrderId(orderId).orElseThrow().getStatus())
@@ -277,7 +289,7 @@ class PaymentFlowIT {
     // helpers
     // =====================================================================
 
-    private void sendPaymentRequested(UUID orderId, long amountInCents) {
+    private void publishPaymentRequestEvent(UUID orderId, long amountInCents) {
         rabbitTemplate.convertAndSend(
                 RabbitMQConfig.ORDER_EXCHANGE,
                 RabbitMQConfig.PAYMENT_REQUESTED_ROUTING_KEY,
@@ -314,9 +326,25 @@ class PaymentFlowIT {
         return paymentRepository.findByOrderId(orderId).orElseThrow();
     }
 
-    private Message nextEvent() {
+    /**
+     * After payment service create the session it will publish session created event.
+     * Order Service receives this event and here we just mimic the test is receiving the event.
+     */
+    private Message assertThatSessionCreatedEventReceived() {
         Message message = rabbitTemplate.receive(PAYMENT_EVENTS_QUEUE, 5000);
         assertThat(message).as("expected an event on the payment exchange").isNotNull();
+        return message;
+    }
+
+    private Message assertThatPaymentSucceededEventReceived() {
+        Message message = rabbitTemplate.receive(PAYMENT_EVENTS_QUEUE, 5000);
+        assertThat(message).as("expected a payment succeeded event").isNotNull();
+        return message;
+    }
+
+    private Message assertThatPaymentFailedReceived() {
+        Message message = rabbitTemplate.receive(PAYMENT_EVENTS_QUEUE, 5000);
+        assertThat(message).as("expected a payment failed event").isNotNull();
         return message;
     }
 
