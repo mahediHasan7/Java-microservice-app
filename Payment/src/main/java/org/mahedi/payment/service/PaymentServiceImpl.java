@@ -241,6 +241,7 @@ public class PaymentServiceImpl implements PaymentService {
         Payment payment = repository.findByOrderId(orderId)
                 .orElseThrow(() -> new PaymentFailedException("Payment not found for order: " + orderId));
 
+        // State-based idempotency: If the payment is already refunded, we return the existing payment response without calling Stripe again.
         if (payment.getStatus() == PaymentStatus.REFUNDED) {
             return toResponse(payment);
         }
