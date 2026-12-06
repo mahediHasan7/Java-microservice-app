@@ -90,7 +90,7 @@ class PaymentFlowIT {
     @Autowired
     AmqpAdmin amqpAdmin;
 
-    // Deep stubs let us write stripeClient.checkout().sessions().create(...) without naming Stripe's service classes.
+    // Deep stubs let us verify and capture nested calls like stripeClient.checkout().sessions().create(...), without having to mock each intermediate object.
     @MockitoBean(answers = Answers.RETURNS_DEEP_STUBS)
     StripeClient stripeClient;
 
@@ -197,7 +197,7 @@ class PaymentFlowIT {
     // =====================================================================
 
     @Test
-    void webhook_checkoutCompleted_marksPaymentSucceededPublishesEventAndIgnoresReplay() throws Exception {
+    void webhook_checkoutCompleted_marksPaymentSucceededPublishesEventAndIgnoresDuplicateCalls() throws Exception {
         UUID orderId = UUID.randomUUID();
         String sessionId = "cs_test_E";
         String paymentIntentId = "pi_test_E";
@@ -209,6 +209,7 @@ class PaymentFlowIT {
 
         // send the webhook request with a valid payload and signature, and expect 200 OK
         // postWebhook returns a ResultActions object. This object has a method 'andExpect' that allows us to assert the expected status code of the response.
+        // postWebhook runs /payments/webhook endpoint, and it changes the payment status to SUCCEEDED and publish a payment.succeeded event
         postWebhook(payload, signatureHeader).andExpect(status().isOk());
 
         // Assert: the webhook should have marked the payment as SUCCEEDED and published a success event
@@ -225,11 +226,12 @@ class PaymentFlowIT {
     }
 
     @Test
-    void webhook_invalidSignature_returns400AndChangesNothing() throws Exception {
+    void webhook_invalidSignature_returns400AndChangesNothingAndNoEvents() throws Exception {
         UUID orderId = UUID.randomUUID();
         savePayment(orderId, PaymentStatus.CREATED, "cs_test_F", null);
         String payload = checkoutCompletedEvent("cs_test_F", "pi_test_F");
 
+        // valid signature looks like, t=1234567890,v1=abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890 (HMAC-SH256 signature of the payload with the webhook secret)
         postWebhook(payload, "t=" + Instant.now().getEpochSecond() + ",v1=not-a-valid-signature")
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("invalid signature")));
@@ -246,7 +248,9 @@ class PaymentFlowIT {
     @Test
     void refund_succeededPayment_callsStripeMarksRefundedPublishesEventAndIsIdempotent() throws Exception {
         UUID orderId = UUID.randomUUID();
-        savePayment(orderId, PaymentStatus.SUCCEEDED, "cs_test_G", "pi_test_G");
+        String sessionId = "cs_test_G";
+        String paymentIntentId = "pi_test_G";
+        savePayment(orderId, PaymentStatus.SUCCEEDED, sessionId, paymentIntentId);
 
         mockMvc.perform(post("/payments/{orderId}/refund", orderId))
                 .andExpect(status().isOk())
@@ -255,10 +259,10 @@ class PaymentFlowIT {
         ArgumentCaptor<RefundCreateParams> params = ArgumentCaptor.forClass(RefundCreateParams.class);
         ArgumentCaptor<RequestOptions> options = ArgumentCaptor.forClass(RequestOptions.class);
         verify(stripeClient.refunds()).create(params.capture(), options.capture());
-        assertThat(params.getValue().getPaymentIntent()).isEqualTo("pi_test_G");
+        assertThat(params.getValue().getPaymentIntent()).isEqualTo(paymentIntentId);
         assertThat(options.getValue().getIdempotencyKey()).isEqualTo("refund-" + orderId);
 
-        Message event = assertThatPaymentFailedReceived();
+        Message event = assertThatPaymentRefundedReceived();
         assertThat(routingKey(event)).isEqualTo(RabbitMQConfig.PAYMENT_REFUNDED_ROUTING_KEY);
         assertThat(body(event)).contains(orderId.toString());
         assertThat(paymentRepository.findByOrderId(orderId).orElseThrow().getStatus())
@@ -268,6 +272,7 @@ class PaymentFlowIT {
         mockMvc.perform(post("/payments/{orderId}/refund", orderId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REFUNDED"));
+        // runs stripeClient.refunds() only for previous call, not for the second call, hence times(1)
         verify(stripeClient.refunds(), times(1)).create(any(RefundCreateParams.class), any(RequestOptions.class));
         assertNoMoreEvents();
     }
@@ -275,6 +280,7 @@ class PaymentFlowIT {
     @Test
     void refund_paymentNotSucceeded_returns400AndNeverCallsStripe() throws Exception {
         UUID orderId = UUID.randomUUID();
+        // mocking payment in CREATED state, so refund should not be allowed
         savePayment(orderId, PaymentStatus.CREATED, "cs_test_H", null);
 
         mockMvc.perform(post("/payments/{orderId}/refund", orderId))
@@ -345,6 +351,12 @@ class PaymentFlowIT {
     private Message assertThatPaymentFailedReceived() {
         Message message = rabbitTemplate.receive(PAYMENT_EVENTS_QUEUE, 5000);
         assertThat(message).as("expected a payment failed event").isNotNull();
+        return message;
+    }
+
+    private Message assertThatPaymentRefundedReceived() {
+        Message message = rabbitTemplate.receive(PAYMENT_EVENTS_QUEUE, 5000);
+        assertThat(message).as("expected a payment refunded event").isNotNull();
         return message;
     }
 
