@@ -14,189 +14,137 @@ Repository test. Loads JPA, entities, repositories, embedded/test DB. Use to tes
 Full integration test. Loads the entire Spring application (controller + service + repo + security + messaging). Use
 when testing multiple layers working together.
 
-# Test organization for a Spring Boot microservices showcase
+---
 
-## Core rules
+# various annotations in Spring Boot testing
 
-1. **Each service owns its tests.** Tests live in `src/test` of that service, not in a shared "tests" project.
-2. **Mirror the main package structure.** `service/PaymentService` is tested by `service/PaymentServiceTest`, which
-   makes tests easy to find.
-3. **Separate fast tests from slow ones by name.**
+`@Mock`
+Creates a Mockito mock and does not register it as a Spring bean. Lives only in the test class.
 
-- `*Test` is a unit or slice test, with no Docker and no real infrastructure.
-- `*IT` is an integration test that uses Testcontainers or a real DB. It runs under Maven Failsafe.
+`@MockitoBean`
+Creates a Mockito mock and registers it as a Spring bean.
+Real methods do not execute, and unstubbed calls return Mockito default values (null, false, 0, empty collections,
+etc.).
 
-4. **Test behavior, not plumbing.** Skip tests for getters, DTOs, config classes, and simple mappers.
+`@MockitoSpyBean`
+Creates a Mockito spy and registers it as a Spring bean.
+The real bean is used, so real methods execute by default, but specific methods can be stubbed or verified.
 
-## Folder structure (using payment as the template)
+``
 
-```
-payment-service/
-├── pom.xml
+# Test organization and folder structure
+
+## Project test layout
+
+The project follows Maven's standard test layout. Tests belong in each microservice module under:
+
+```text
+<microservice>/
 └── src/
-    ├── main/java/org/mahedi/payment/
-    │   ├── controller/
-    │   ├── service/
-    │   ├── repository/
-    │   ├── mapper/
-    │   ├── client/            (Feign)
-    │   └── messaging/         (Rabbit listeners/publishers)
     └── test/
-        ├── java/org/mahedi/payment/
-        │   ├── service/
-        │   │   └── PaymentServiceTest.java        ← unit, Mockito
-        │   ├── controller/
-        │   │   └── PaymentControllerTest.java     ← @WebMvcTest
-        │   ├── messaging/
-        │   │   ├── OrderEventListenerTest.java    ← unit, call listener method directly
-        │   │   └── PaymentMessagingIT.java        ← Testcontainers RabbitMQ (one only)
-        │   ├── repository/
-        │   │   └── PaymentRepositoryIT.java       ← @DataJpaTest + Testcontainers Postgres
-        │   └── support/
-        │       ├── PaymentTestData.java           ← builders/factories for test objects
-        │       └── AbstractIntegrationTest.java   ← shared container config
+        ├── java/
+        │   └── org/mahedi/<package>/
+        │       ├── controller/       # MVC slice and HTTP integration tests
+        │       ├── service/          # Mockito unit tests
+        │       ├── repository/       # JPA repository tests
+        │       ├── messaging/        # RabbitMQ listener and messaging tests
+        │       └── ...               # Module-specific application tests
         └── resources/
-            ├── application-test.yml
-            └── fixtures/                          ← sample JSON payloads (webhooks, events)
+            └── application-test.properties
 ```
 
-Every other service follows the same pattern: `user-service`, `product-service`, `order-service`, and
-`notification-service` each get the same `service/`, `controller/`, `repository/`, `messaging/`, and `support/` folders,
-but only the ones they need.
+Test names should use the same package structure as the production code they exercise. JUnit test classes are named
+`*Test` for unit/slice tests and `*IT` for integration tests that start containers or exercise multiple application
+layers.
 
-An optional root-level `e2e/` folder or Maven module can hold one or two full-flow tests. The folder can contain a
-`docker-compose.yml` and a script that runs the happy path.
+## Microservice test plan
 
-## What to build (showcase scope)
+### Product
 
-Skip the exhaustive list you were given. Aim for about 20–25 test classes total, concentrated where the interesting
-logic is.
+**Unit tests**
 
-| Service                    | Keep                                                                                                                                                                                    | Skip                                                      |
-|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------|
-| **Order** (most important) | `OrderServiceTest` (totals, stock failure, pending save + event publish, payment success/failure); `OrderControllerTest` (create, invalid body); `PaymentResultListenerTest`            | Mapper tests, list endpoints                              |
-| **Payment**                | `PaymentServiceTest` (checkout, invalid amount, duplicate event idempotency, refund rules); `OrderEventListenerTest`; `PaymentControllerTest` (webhook + refund); `PaymentRepositoryIT` | Success/cancel redirect routes                            |
-| **Product**                | `ProductServiceTest` (reserve stock, insufficient stock leaves inventory unchanged, release stock, duplicate SKU)                                                                       | Full CRUD controller tests; one controller test is enough |
-| **User**                   | `UserServiceTest` (duplicate email, password encoding); `SecurityTest` (valid/missing/invalid JWT, own profile vs another user's profile, the `@PostAuthorize` principal check)         | Update/find variations                                    |
-| **Notification**           | `NotificationServiceTest` (template rendering, recipient/subject); listener test                                                                                                        | Provider-failure edge cases                               |
-| **Cross-service**          | 1 RabbitMQ IT, 1 repository IT with Testcontainers, 1 E2E happy path (optional)                                                                                                         | Everything else                                           |
+- `src/test/java/org/mahedi/product/service/ProductServiceTest.java`
+    - Lists products and maps repository entities.
+    - Finds products by ID, including missing-product behavior.
+    - Creates and updates products, including duplicate SKU validation.
+    - Reserves stock for sufficient and insufficient quantities.
+    - Publishes successful and unsuccessful stock-result events.
+    - Releases stock and handles missing products.
 
-The tests worth showing in an interview are idempotent event handling, stock rollback on payment failure, and
-authorization. They show that you understand distributed-system pitfalls, which matters more than line coverage.
+- `src/test/java/org/mahedi/product/controller/ProductControllerTest.java`
+    - Tests product list and get-by-ID endpoints.
+    - Tests valid and invalid create requests.
+    - Tests valid update requests.
+    - Uses `MockMvc` and mocks `ProductService`.
 
-## How each test type is written
+**Integration tests**
 
-**Unit tests** use plain JUnit 5 and Mockito, with no Spring context:
+- `src/test/java/org/mahedi/product/controller/ProductApiIT.java`
+    - Uses MockMvc, PostgreSQL, and RabbitMQ containers.
+    - Performs create, get, update, and duplicate-SKU operations through the real
+      HTTP/controller/service/mapper/repository stack.
 
-```java
+- `src/test/java/org/mahedi/product/messaging/ProductMessagingIT.java`
+    - Uses PostgreSQL and RabbitMQ containers.
+    - Verifies order-created events reserve or reject stock.
+    - Verifies stock-adjustment events restore released stock.
+    - Verifies published stock-result events contain the correct order ID and success status.
 
-@ExtendWith(MockitoExtension.class)
-class PaymentServiceTest {
-    @Mock
-    PaymentRepository repository;
-    @Mock
-    StripeGateway stripe;
-    @InjectMocks
-    PaymentService service;
+### Order
 
-    @Test
-    void handleOrderCreated_duplicateEvent_isIgnored() { ...}
-}
-```
+**Unit tests**
 
-**Controller tests** use `@WebMvcTest(PaymentController.class)` with `MockMvc`. Mock the service with `@MockitoBean` (
-Spring Boot 3.4+) or `@MockBean` (older versions).
+- `src/test/java/org/mahedi/order/service/OrderServiceTest.java`
+    - Creates pending orders and publishes order-created events.
+    - Rejects orders with insufficient product stock.
+    - Processes successful and failed stock reservations.
+    - Stores checkout URLs and transitions payment states.
+    - Processes payment success, failure, and refund events.
+    - Ignores duplicate refund events.
 
-**Messaging**: test listeners as ordinary methods with mocked collaborators. Keep one real RabbitMQ test using
-`RabbitMQContainer` that publishes an event and asserts the listener's effect.
+- `src/test/java/org/mahedi/order/controller/OrderControllerTest.java`
+    - Tests order creation and get-by-ID HTTP behavior.
+    - Tests invalid request bodies and service exceptions.
+    - Uses `MockMvc` with mocked order and JWT claim services.
 
-**Feign clients**: mock them in unit tests. Don't write separate Feign tests unless you add WireMock, which is optional.
+- `src/test/java/org/mahedi/order/messaging/listener/PaymentEventListenerTest.java`
+    - Tests routing for payment session-created, succeeded, failed, and refunded events.
+    - Tests unknown routing keys and malformed JSON.
+    - Verifies the order service is not called for invalid events.
 
-**Mappers**: if you use MapStruct, skip dedicated tests, because service tests already exercise them.
+**Repository test**
 
-**Test data**: put object builders in `support/` (e.g., `OrderTestData.anOrder()`) so tests stay short and readable.
+- `src/test/java/org/mahedi/order/repository/OrderRepositoryIT.java`
+    - Uses a PostgreSQL Testcontainer with `@DataJpaTest`.
+    - Verifies order, order-item, and shipping-address persistence.
+    - Verifies filtering orders by user ID.
 
-## Maven setup
+**Messaging integration tests**
 
-Run fast and slow tests separately in each service's `pom.xml`:
+- `src/test/java/org/mahedi/order/messaging/OrderMessagingIT.java`
+    - Uses a real RabbitMQ container.
+    - Verifies payment-success and stock-result events reach the correct order-service methods.
+    - Verifies malformed payment events are dead-lettered and do not reach the order service.
 
-```xml
+### Payment
 
-<build>
-    <plugins>
-        <plugin>
-            <artifactId>maven-surefire-plugin</artifactId> <!-- runs *Test -->
-        </plugin>
-        <plugin>
-            <artifactId>maven-failsafe-plugin</artifactId> <!-- runs *IT -->
-            <executions>
-                <execution>
-                    <goals>
-                        <goal>integration-test</goal>
-                        <goal>verify</goal>
-                    </goals>
-                </execution>
-            </executions>
-        </plugin>
-    </plugins>
-</build>
-```
+**Integration test**
 
-- `mvn test` runs only fast tests.
-- `mvn verify` runs everything, including the `*IT` tests that need Docker.
+- `src/test/java/org/mahedi/payment/PaymentFlowIT.java`
+    - Uses PostgreSQL and RabbitMQ containers plus a mocked Stripe client.
+    - Tests payment-request events, Stripe checkout-session creation, persistence, and session-created events.
+    - Tests duplicate payment-request idempotency.
+    - Tests Stripe failure and payment-failed event publication.
+    - Tests valid Stripe webhook handling, duplicate webhook handling, and invalid webhook signatures.
+    - Tests successful and idempotent refunds, including the payment-not-succeeded rejection path.
 
-Dependencies: `spring-boot-starter-test`, `spring-security-test` (user service), and for ITs `testcontainers`,
-`postgresql`/`rabbitmq` modules, and `spring-boot-testcontainers`.
+### User
 
-## Conventions
+**Integration test**
 
-- **Naming**: `methodName_condition_expectedResult`, or `shouldRejectDuplicateEmail`. Pick one and stay consistent.
-- **Structure**: Arrange / Act / Assert (or Given / When / Then) with a blank line between sections.
-- **One behavior per test.**
-- **Never call real Stripe or real email providers.**
+- `src/test/java/org/mahedi/user/UserControllerIntegrationTest.java`
+    - Uses `@SpringBootTest`, MockMvc, PostgreSQL Testcontainers, and the test profile.
+    - Creates a user and verifies persistence and the password-exclusion response.
+    - Gets user details with simulated authentication.
+    - Updates user details and verifies the updated database-backed response.
 
-## Showcase extras
-
-- Add a **"Testing Strategy"** section to your README with a short table of the test types above and the commands
-  `mvn test` / `mvn verify`.
-- Add a **GitHub Actions** workflow that runs `mvn verify` per service. A green CI badge looks good to interviewers.
-- Add **JaCoCo** only if you want a coverage badge. Don't chase a number.
-
-## Suggested build order
-
-1. `OrderServiceTest` and `PaymentServiceTest`
-2. `ProductServiceTest` (stock rules)
-3. Controller tests for order and payment
-4. User `SecurityTest`
-5. `PaymentRepositoryIT`
-6. One RabbitMQ IT
-7. README and CI
-
-If you want, I can write one complete example (for instance `PaymentServiceTest` with the idempotency case) so you can
-copy the style across the other services.
-
-////////////////////////
-
-You do need a suffix, but it's short: `Test` for fast tests and `IT` for integration tests. The suffix isn't just a
-label, because Maven uses it to decide which plugin runs the file.
-
-| Suffix                | Picked up by | Runs with    |
-|-----------------------|--------------|--------------|
-| `PaymentServiceTest`  | Surefire     | `mvn test`   |
-| `PaymentRepositoryIT` | Failsafe     | `mvn verify` |
-
-Without the `IT` suffix, a Testcontainers test would run in `mvn test` and fail on any machine without Docker.
-
-**Avoid `IntegrationTest` as a suffix.** A name like `PaymentIntegrationTest` ends in `Test`, so Surefire picks it up as
-a fast test. If you prefer that wording, use `PaymentIT` or `PaymentRepositoryIT` instead.
-
-**You don't need a separate `unit/` or `integration/` folder.** The package already tells readers what's being tested (
-`service/`, `controller/`, `repository/`, `messaging/`), and the suffix tells them how. A structure like
-`test/unit/service/...` and `test/integration/...` duplicates the main package tree and makes tests harder to find.
-
-**Naming:**
-
-- `PaymentServiceTest` is a unit test with Mockito.
-- `PaymentControllerTest` is a `@WebMvcTest` slice test. It's still fast, so it keeps the `Test` suffix.
-- `PaymentRepositoryIT` is a database test with Testcontainers.
-- `PaymentMessagingIT` is a RabbitMQ test with Testcontainers.
