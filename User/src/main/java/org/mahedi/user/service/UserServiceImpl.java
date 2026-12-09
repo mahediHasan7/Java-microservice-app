@@ -3,7 +3,10 @@ package org.mahedi.user.service;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.mahedi.user.client.OrderServiceClient;
-import org.mahedi.user.dto.*;
+import org.mahedi.user.dto.OrderResponseDto;
+import org.mahedi.user.dto.UserCreateDto;
+import org.mahedi.user.dto.UserResponseDto;
+import org.mahedi.user.dto.UserUpdateDto;
 import org.mahedi.user.entity.Authority;
 import org.mahedi.user.entity.Role;
 import org.mahedi.user.entity.User;
@@ -81,9 +84,9 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public List<OrderResponseDto> getOrdersByUserId(Long userId) {
-        LOGGER.debug("Started sending request to album-ws");
+        LOGGER.debug("Started sending request to orders-ws");
         List<OrderResponseDto> orders = orderServiceClient.getOrdersByUserId(userId);
-        LOGGER.debug("Finished request to album-ws");
+        LOGGER.debug("Finished request to orders-ws");
         return orders;
     }
 
