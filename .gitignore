@@ -41,6 +41,8 @@ Thumbs.db
 !docker-compose.yml
 !*compose.yml
 !logstash.yml
+!.gitlab-ci.yml
+!k8s/*.yaml
 
 **/src/main/resources/*
 !**/src/main/resources/application.properties
