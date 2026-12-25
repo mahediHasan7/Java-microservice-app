@@ -52,21 +52,6 @@ services:
     volumes:
       - postgres_product_data:/var/lib/postgresql/data
 
-# Order db
-  postgres-order:
-    image: postgres:16
-    container_name: postgres-order-db
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: orders-db
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres123
-    ports:
-      - "5434:5432"
-    volumes:
-      - postgres_order_data:/var/lib/postgresql/data
-
-
 # Payment db
   postgres-payment:
     image: postgres:16
