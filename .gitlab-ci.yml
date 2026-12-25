@@ -3,4 +3,4 @@ image: alpine:latest
 test:
   stage: test
   script:
-    - echo "GitLab CI is working"
+    - echo "GitLab CI is working "
